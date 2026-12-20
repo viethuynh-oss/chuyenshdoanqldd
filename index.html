@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="vi">
+<script>
+  const GAS_API_URL = "https://script.google.com/macros/s/AKfycbzAmI9OxH-GU7EU1YqjYR8bYD1qdolka2V0_HPUK32Hf1Y-42_8PFqw7YT47niqLVik/exec";
+
+  // Tự động chuyển các lệnh google.script.run thành fetch POST tới Google Apps Script
+  window.google = window.google || {};
+  window.google.script = {
+    run: new Proxy({}, {
+      get: (_, prop) => {
+        if (prop === 'withSuccessHandler') {
+          return (cb) => new Proxy({}, {
+            get: (_, fnName) => (...args) => {
+              if (fnName === 'getWebAppUrl') {
+                if (typeof cb === 'function') cb(window.location.origin);
+                return;
+              }
+              fetch(GAS_API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ action: fnName, args })
+              })
+                .then(r => r.json())
+                .then(data => { if (typeof cb === 'function') cb(data); })
+                .catch(err => {
+                  console.error('Lỗi gọi API ' + fnName + ':', err);
+                  if (typeof cb === 'function') cb({ success: false, message: 'Lỗi kết nối máy chủ API!' });
+                });
+            }
+          });
+        }
+        return () => {};
+      }
+    })
+  };
+</script>
+<head>
+  <meta charset="UTF-8">
+  <title>Chuyển Sinh Hoạt Đoàn - Khoa QLĐĐ & BĐS</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <style>
+    body { 
+      background-color: #f0f4f8; 
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .header-bar {
+      background: linear-gradient(135deg, #0f5132, #198754);
+      color: #fff;
+      padding: 12px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    }
+    .header-title { font-weight: 700; font-size: 15px; margin: 0; }
+    .header-sub { font-size: 11px; opacity: 0.9; }
+    
+    .btn-lock-top {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      padding: 6px 14px;
+      border-radius: 50px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .btn-lock-top:hover { background: #fff; color: #0f5132; transform: scale(1.03); }
+
+    .btn-refresh-top {
+      background: #f1f5f9;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+      padding: 6px 15px;
+      border-radius: 50px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .btn-refresh-top:hover { background: #ffffff; color: #0f5132; transform: scale(1.03); }
+    
+    .org-branding {
+      text-align: center;
+      padding: 18px 12px 6px 12px;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+    .logo-row {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .logo-row img {
+      height: 56px;
+      width: auto;
+      object-fit: contain;
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.08));
+    }
+    .org-line-1 { font-weight: 700; font-size: 12.5px; color: #1e293b; text-transform: uppercase; }
+    .org-line-2 { font-weight: 800; font-size: 14px; color: #0f5132; text-transform: uppercase; }
+
+    .main-container {
+      max-width: 680px;
+      width: 100%;
+      margin: 14px auto 24px auto;
+      padding: 0 16px;
+      flex: 1;
+    }
+    .portal-card {
+      background: #fff;
+      border-radius: 18px;
+      padding: 24px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.06);
+      border: 1px solid #e2e8f0;
+      margin-bottom: 18px;
+    }
+    .notice-box {
+      background: linear-gradient(135deg, #ecfdf5, #d1fae5);
+      border: 1px solid #6ee7b7;
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      font-size: 12.5px;
+      color: #064e3b;
+    }
+    .student-summary-banner {
+      background: #f8fafc;
+      border: 1.5px solid #0f5132;
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      font-size: 14px;
+      color: #0f172a;
+    }
+    .step-label {
+      font-weight: 700;
+      font-size: 13px;
+      color: #1e293b;
+      margin-bottom: 6px;
+      display: block;
+    }
+    .form-control, .form-select { border-radius: 12px !important; }
+    .btn-action { padding: 13px; font-size: 15px; border-radius: 12px; }
+    
+    .footer-note { text-align: center; font-size: 12px; color: #64748b; padding: 10px 16px 20px 16px; }
+    .swal2-popup { border-radius: 18px !important; font-family: 'Segoe UI', sans-serif !important; }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <div class="header-bar">
+    <div class="d-flex align-items-center gap-2">
+      <div class="bg-white text-success rounded-circle d-flex align-items-center justify-content-center" style="width: 36px; height: 36px; flex-shrink: 0;">
+        <i class="fas fa-book-open fs-5"></i> 
+      </div>
+      <div>
+        <div class="header-title">HỆ THỐNG TIẾP NHẬN &amp; CHUYỂN SINH HOẠT ĐOÀN</div>
+        <div class="header-sub">Tra cứu hồ sơ Sổ Đoàn viên &amp; Đăng ký rút sổ trực tuyến</div>
+      </div>
+    </div>
+
+    <div class="d-flex align-items-center gap-2 ms-auto">
+      <button type="button" class="btn btn-refresh-top" onclick="resetStudentPortal()" title="Làm mới trang">
+        <i class="fas fa-sync-alt"></i>
+        <span>Làm mới</span>
+      </button>
+      <button type="button" class="btn btn-lock-top" onclick="openAdminPage()" title="Cổng Cán bộ Đoàn">
+        <i class="fas fa-lock"></i>
+        <span>Cán bộ Đoàn</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Bộ 3 Logo -->
+  <div class="org-branding">
+    <div class="logo-row">
+      <img src="https://lh3.googleusercontent.com/d/1MwYCHSnjLRJJXb3B15A99RMeVRevMBrk" alt="Logo Đoàn">
+      <img src="https://lh3.googleusercontent.com/d/1WwszXbv3BdV1Rh1HznXIkg_WLz1k5n6z" alt="Logo Khoa">
+      <img src="https://lh3.googleusercontent.com/d/1LDp2Qz_uaG-JFwjt7XD8wFzAzidqhTrI" alt="Logo Hội">
+    </div>
+    <div class="org-line-1">TRƯỜNG ĐẠI HỌC NÔNG LÂM THÀNH PHỐ HỒ CHÍ MINH</div>
+    <div class="org-line-2">ĐOÀN - HỘI KHOA QUẢN LÝ ĐẤT ĐAI VÀ BẤT ĐỘNG SẢN</div>
+  </div>
+
+  <div class="main-container">
+    <!-- THÔNG BÁO KHUNG THỜI GIAN ĐĂNG KÝ -->
+    <div id="reg-window-banner" class="alert alert-info small rounded-4 shadow-sm d-none mb-2"></div>
+
+    <!-- THÔNG BÁO LỊCH HẸN NHẬN SỔ CHUNG (NẾU CÓ) -->
+    <div id="global-hen-banner" class="alert alert-primary small rounded-4 shadow-sm d-none mb-3 fw-semibold"></div>
+
+    <!-- KHUNG 1: DÒ THÔNG TIN SỔ ĐOÀN -->
+    <div class="portal-card">
+      <div class="text-center mb-3">
+        <h5 class="fw-bold text-dark mb-0"><i class="fas fa-search text-success me-1"></i> TRA CỨU TÌNH TRẠNG SỔ ĐOÀN</h5>
+      </div>
+
+      <div class="mb-2">
+        <label class="step-label">Nhập MSSV</label>
+        <div class="input-group input-group-lg">
+          <input type="text" id="search-input" class="form-control fs-6" placeholder="VD: 22124001" onkeypress="if(event.key==='Enter') searchBook()">
+          <button class="btn btn-dark fw-semibold fs-6 px-4" onclick="searchBook()">DÒ TÌM</button>
+        </div>
+        <small class="text-muted mt-1 d-block">* Bấm <b>DÒ TÌM</b> để kiểm tra tình trạng sổ &amp; lịch hẹn nhận sổ, sau đó bấm <b>Đăng ký rút sổ</b> nếu đang trong thời gian mở cổng.</small>
+      </div>
+
+      <div id="search-result-box" class="mt-3"></div>
+    </div>
+
+    <!-- KHUNG 2: ĐĂNG KÝ CHUYỂN SINH HOẠT ĐOÀN -->
+    <div class="portal-card d-none" id="register-card">
+      <div class="text-center mb-3">
+        <h5 class="fw-bold text-dark mb-0"><i class="fas fa-file-signature text-success me-1"></i> PHIẾU ĐĂNG KÝ RÚT / CHUYỂN SINH HOẠT ĐOÀN</h5>
+      </div>
+
+      <div class="student-summary-banner" id="summary-student-info">
+        <div>Họ và tên: <b class="text-success" id="disp-hoten">---</b></div>
+        <div class="mt-1">MSSV: <b class="text-primary" id="disp-mssv">---</b> &nbsp;|&nbsp; Chi đoàn: <b id="disp-lop">---</b> &nbsp;|&nbsp; Khóa: <b id="disp-khoa">---</b></div>
+      </div>
+
+      <div class="notice-box">
+        <div class="fw-bold mb-1"><i class="fas fa-info-circle me-1"></i> Quy định lưu trữ Sổ Đoàn theo Khóa:</div>
+        <div>• <b>Khóa 2022 &amp; Khóa 2026:</b> Sổ do Đoàn khoa trực tiếp giữ, xử lý và bàn giao ngay sau khi duyệt.</div>
+        <div>• <b>Khóa 2023, 2024, 2025:</b> Sổ đang lưu tại <b>Đoàn trường</b>, Đoàn khoa sẽ tổng hợp rút sổ và báo lịch nhận.</div>
+      </div>
+
+      <form id="transferForm" onsubmit="event.preventDefault(); submitTransfer();">
+        <div class="row g-3">
+          <div class="col-md-4">
+            <label class="step-label">Mã số sinh viên *</label>
+            <input type="text" id="reg-mssv" class="form-control" oninput="syncSummaryText()" required>
+          </div>
+          <div class="col-md-8">
+            <label class="step-label">Họ và tên sinh viên *</label>
+            <input type="text" id="reg-hoten" class="form-control" oninput="syncSummaryText()" required>
+          </div>
+          <div class="col-md-4">
+            <label class="step-label">Chi đoàn (Lớp) *</label>
+            <input type="text" id="reg-lop" class="form-control" oninput="syncSummaryText()" required>
+          </div>
+          <div class="col-md-4">
+            <label class="step-label">Khóa tuyển sinh *</label>
+            <select id="reg-khoa" class="form-select fw-semibold" onchange="syncSummaryText()" required>
+              <option value="2021">Khóa 2021</option>
+              <option value="2022">Khóa 2022</option>
+              <option value="2023">Khóa 2023</option>
+              <option value="2024">Khóa 2024</option>
+              <option value="2025">Khóa 2025</option>
+              <option value="2026">Khóa 2026</option>
+              <option value="2027">Khóa 2027</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="step-label">Số điện thoại / Zalo *</label>
+            <input type="tel" id="reg-sdt" class="form-control" placeholder="09xxxxxxxx" required>
+          </div>
+          <div class="col-12">
+            <label class="step-label">Lý do rút / chuyển sinh hoạt Đoàn *</label>
+            <select id="reg-lydo" class="form-select" required>
+              <option value="Tốt nghiệp ra trường">Tốt nghiệp ra trường</option>
+              <option value="Chuyển trường / Ngành học">Chuyển trường / Ngành học</option>
+              <option value="Bảo lưu / Thôi học">Bảo lưu / Thôi học</option>
+              <option value="Lý do khác">Lý do khác</option>
+            </select>
+          </div>
+          <div class="col-12 d-grid mt-3">
+            <button type="submit" class="btn btn-success fw-bold btn-action">
+              <i class="fas fa-paper-plane me-1"></i> Xác nhận Gửi đăng ký rút sổ
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="footer-note">
+    Đoàn khoa Quản lý đất đai và Bất động sản - Trường Đại học Nông Lâm TP. Hồ Chí Minh
+  </div>
+
+  <script>
+    let baseWebAppUrl = '';
+    let currentRegWindow = { allowed: true, isRestricted: false, statusMessage: '', globalAppointment: '' };
+
+    google.script.run.withSuccessHandler(url => { baseWebAppUrl = url; }).getWebAppUrl();
+    loadRegWindowStatus();
+
+    function loadRegWindowStatus() {
+      google.script.run.withSuccessHandler(cfg => {
+        if (cfg) applyRegWindowBanner(cfg);
+      }).getRegistrationWindowConfig();
+    }
+
+    function applyRegWindowBanner(cfg) {
+      currentRegWindow = cfg;
+      const banner = document.getElementById('reg-window-banner');
+      if (!cfg.isRestricted) {
+        banner.classList.add('d-none');
+      } else {
+        banner.classList.remove('d-none');
+        if (cfg.allowed) {
+          banner.className = 'alert alert-success small rounded-4 shadow-sm mb-2 fw-semibold';
+          banner.innerHTML = `<i class="fas fa-clock me-1"></i> ${cfg.statusMessage}`;
+        } else {
+          banner.className = 'alert alert-danger small rounded-4 shadow-sm mb-2 fw-semibold';
+          banner.innerHTML = `<i class="fas fa-lock me-1"></i> ${cfg.statusMessage}`;
+        }
+      }
+
+      const henBanner = document.getElementById('global-hen-banner');
+      if (cfg.globalAppointment) {
+        henBanner.classList.remove('d-none');
+        henBanner.innerHTML = `<i class="fas fa-calendar-check me-1"></i> Lịch hẹn nhận Sổ Đoàn: <b>${cfg.globalAppointment}</b>`;
+      } else {
+        henBanner.classList.add('d-none');
+      }
+    }
+
+    function resetStudentPortal() {
+      document.getElementById('search-input').value = '';
+      document.getElementById('search-result-box').innerHTML = '';
+      document.getElementById('transferForm').reset();
+      document.getElementById('register-card').classList.add('d-none');
+      loadRegWindowStatus();
+    }
+
+    function openAdminPage() {
+        window.open('admin.html', '_blank');
+      } else {
+        google.script.run.withSuccessHandler(url => {
+          baseWebAppUrl = url;
+          window.open(url + '?page=admin', '_blank');
+        }).getWebAppUrl();
+      }
+    }
+
+    function syncSummaryText() {
+      document.getElementById('disp-hoten').innerText = document.getElementById('reg-hoten').value.trim() || '---';
+      document.getElementById('disp-mssv').innerText = document.getElementById('reg-mssv').value.trim() || '---';
+      document.getElementById('disp-lop').innerText = document.getElementById('reg-lop').value.trim() || '---';
+      document.getElementById('disp-khoa').innerText = document.getElementById('reg-khoa').value || '---';
+    }
+
+    function searchBook() {
+      const kw = document.getElementById('search-input').value.trim();
+      const box = document.getElementById('search-result-box');
+      if (!kw) {
+        return Swal.fire({ icon: 'warning', title: 'Thiếu thông tin', text: 'Vui lòng nhập MSSV hoặc Họ tên để tra cứu!', confirmButtonColor: '#0f5132' });
+      }
+
+      document.getElementById('register-card').classList.add('d-none');
+      box.innerHTML = '<div class="alert alert-info small mb-0"><i class="fas fa-spinner fa-spin me-1"></i> Đang dò dữ liệu trên hệ thống...</div>';
+
+      google.script.run.withSuccessHandler(res => {
+        if (res && res.regWindow) applyRegWindowBanner(res.regWindow);
+        const canRegister = currentRegWindow.allowed !== false;
+
+        if (!res || !res.found) {
+          const manualBtn = canRegister
+            ? `<button type="button" class="btn btn-sm btn-success fw-bold rounded-pill px-3"
+                onclick="openRegisterForm('${/^\d+$/.test(kw) ? kw : ''}','${!/^\d+$/.test(kw) ? kw : ''}','','2024')">
+                <i class="fas fa-file-signature me-1"></i> Mở phiếu đăng ký thủ công
+              </button>`
+            : `<span class="badge bg-secondary rounded-pill px-3 py-2"><i class="fas fa-lock me-1"></i> Ngoài thời gian đăng ký</span>`;
+
+          box.innerHTML = `
+            <div class="alert alert-warning small mb-0 d-flex justify-content-between align-items-center flex-wrap gap-2">
+              <div><i class="fas fa-exclamation-circle me-1"></i> Không tìm thấy dữ liệu khớp với "<b>${kw}</b>".</div>
+              ${manualBtn}
+            </div>`;
+          return;
+        }
+
+        let html = '';
+        res.results.forEach(sv => {
+          const statusLower = String(sv.trangThaiSo || '').toLowerCase();
+          const isHandedOver = statusLower.includes('đã bàn giao');
+          const isSchool = String(sv.noiLuuSo).toLowerCase().includes('trường');
+          const placeBadgeClass = isSchool ? 'bg-warning text-dark' : 'bg-success';
+          const statusBadgeClass = isHandedOver ? 'bg-success' : 'bg-primary';
+
+          const effectiveHen = sv.thoiGianHen || currentRegWindow.globalAppointment || '';
+          const appointmentBanner = (!isHandedOver && effectiveHen)
+            ? `<div class="mt-2 p-2 rounded-3 bg-primary-subtle border border-primary text-primary small fw-bold">
+                 <i class="fas fa-calendar-check me-1"></i> Lịch hẹn nhận Sổ Đoàn ${sv.maDon ? '(' + sv.maDon + ')' : ''}: ${effectiveHen}
+               </div>`
+            : '';
+
+          let actionBtnHtml = '';
+          if (isHandedOver) {
+            actionBtnHtml = `<span class="badge bg-success-subtle text-success border border-success rounded-pill px-3 py-2 fw-bold">
+                 <i class="fas fa-check-circle me-1"></i> Đã hoàn tất bàn giao sổ
+               </span>`;
+          } else if (!canRegister) {
+            actionBtnHtml = `<span class="badge bg-danger-subtle text-danger border border-danger rounded-pill px-3 py-2 fw-bold">
+                 <i class="fas fa-lock me-1"></i> Ngoài thời gian đăng ký
+               </span>`;
+          } else {
+            actionBtnHtml = `<button type="button" class="btn btn-success fw-bold rounded-pill px-3 py-2"
+                 onclick="openRegisterForm('${sv.mssv}','${sv.hoTen}','${sv.lop}','${sv.khoaHoc}')">
+                 <i class="fas fa-file-signature me-1"></i> Đăng ký rút sổ
+               </button>`;
+          }
+
+          html += `
+            <div class="border rounded-4 p-3 mb-2 bg-light">
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                  <div class="fs-6 text-dark">Họ và tên: <b class="text-success">${sv.hoTen}</b></div>
+                  <div class="small text-muted mt-1">MSSV: <b class="text-primary">${sv.mssv}</b> | Chi đoàn: <b>${sv.lop}</b> | Khóa: <b>${sv.khoaHoc}</b></div>
+                  <div class="mt-2">
+                    <span class="badge ${placeBadgeClass} rounded-pill me-1"><i class="fas fa-building me-1"></i>${sv.noiLuuSo}</span>
+                    <span class="badge ${statusBadgeClass} rounded-pill">${sv.trangThaiSo}</span>
+                  </div>
+                  ${appointmentBanner}
+                </div>
+                ${actionBtnHtml}
+              </div>
+            </div>`;
+        });
+
+        res.lostResults.forEach(sl => {
+          const claimBtn = canRegister
+            ? `<button type="button" class="btn btn-sm btn-success fw-bold rounded-pill px-3"
+                onclick="openRegisterForm('','${sl.hoTen}','','2024')">
+                <i class="fas fa-file-signature me-1"></i> Đăng ký nhận sổ này
+              </button>`
+            : `<span class="badge bg-secondary rounded-pill px-3 py-2"><i class="fas fa-lock me-1"></i> Ngoài thời gian đăng ký</span>`;
+
+          html += `
+            <div class="border border-danger rounded-4 p-3 mb-2 bg-danger-subtle">
+              <div class="fw-bold text-danger"><i class="fas fa-exclamation-triangle me-1"></i> Tìm thấy trong mục SỔ LẠC (Thiếu thông tin lớp/MSSV)</div>
+              <div class="small mt-1">Họ tên ghi trên bìa sổ: <b>${sl.hoTen}</b> (Mã: <b>${sl.maSoLac}</b>)</div>
+              <div class="small text-muted">Ghi chú nhận dạng: ${sl.moTa || 'Chưa có'}</div>
+              <div class="mt-2 d-flex gap-2 flex-wrap">
+                ${sl.linkAnhSo ? `<a href="${sl.linkAnhSo}" target="_blank" class="btn btn-sm btn-danger rounded-pill"><i class="fas fa-image me-1"></i> Xem ảnh sổ đối chiếu</a>` : ''}
+                ${claimBtn}
+              </div>
+            </div>`;
+        });
+
+        box.innerHTML = html;
+      }).searchStudentBook(kw);
+    }
+
+    function openRegisterForm(mssv, hoTen, lop, khoa) {
+      if (currentRegWindow.allowed === false) {
+        return Swal.fire({ icon: 'warning', title: 'Ngoài thời gian đăng ký', text: currentRegWindow.statusMessage, confirmButtonColor: '#0f5132' });
+      }
+      const card = document.getElementById('register-card');
+      card.classList.remove('d-none');
+
+      document.getElementById('reg-mssv').value = mssv;
+      document.getElementById('reg-hoten').value = hoTen;
+      document.getElementById('reg-lop').value = lop;
+      if (document.querySelector(`#reg-khoa option[value="${khoa}"]`)) {
+        document.getElementById('reg-khoa').value = khoa;
+      }
+      syncSummaryText();
+      card.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function submitTransfer() {
+      const payload = {
+        mssv: document.getElementById('reg-mssv').value.trim(),
+        hoTen: document.getElementById('reg-hoten').value.trim(),
+        lop: document.getElementById('reg-lop').value.trim(),
+        khoaHoc: document.getElementById('reg-khoa').value,
+        sdt: document.getElementById('reg-sdt').value.trim(),
+        lyDo: document.getElementById('reg-lydo').value
+      };
+
+      Swal.fire({ title: 'Đang gửi hồ sơ đăng ký...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+
+      google.script.run.withSuccessHandler(res => {
+        if (res && res.success) {
+          const henInfo = res.thoiGianHen
+            ? `<div class="mt-2 p-2 rounded bg-primary-subtle text-primary fw-bold small"><i class="fas fa-calendar-check me-1"></i>Lịch hẹn nhận Sổ Đoàn: ${res.thoiGianHen}</div>`
+            : `<div class="mt-1 small text-muted">Bạn có thể tra cứu lại MSSV trên trang này để xem lịch hẹn nhận Sổ Đoàn.</div>`;
+
+          Swal.fire({
+            icon: 'success',
+            title: 'Đăng ký thành công!',
+            html: `Mã hồ sơ của bạn là: <b class="text-success fs-4">${res.maDon}</b>.<br>Thông báo đã được gửi đến Ban Chấp hành Đoàn khoa.${henInfo}`,
+            confirmButtonColor: '#0f5132'
+          });
+          document.getElementById('transferForm').reset();
+          document.getElementById('register-card').classList.add('d-none');
+        } else {
+          Swal.fire({ icon: 'error', title: 'Không thể đăng ký', text: (res && res.message) ? res.message : 'Không thể gửi đăng ký lúc này!' });
+        }
+      }).submitTransferRequest(payload);
+    }
+  </script>
+</body>
+</html>

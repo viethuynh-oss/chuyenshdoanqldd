@@ -1,0 +1,2231 @@
+<!DOCTYPE html>
+<html lang="vi">
+<script>
+  const GAS_API_URL = "https://script.google.com/macros/s/AKfycbzAmI9OxH-GU7EU1YqjYR8bYD1qdolka2V0_HPUK32Hf1Y-42_8PFqw7YT47niqLVik/exec";
+
+  // Tự động chuyển các lệnh google.script.run thành fetch POST tới Google Apps Script
+  window.google = window.google || {};
+  window.google.script = {
+    run: new Proxy({}, {
+      get: (_, prop) => {
+        if (prop === 'withSuccessHandler') {
+          return (cb) => new Proxy({}, {
+            get: (_, fnName) => (...args) => {
+              if (fnName === 'getWebAppUrl') {
+                if (typeof cb === 'function') cb(window.location.origin);
+                return;
+              }
+              fetch(GAS_API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ action: fnName, args })
+              })
+                .then(r => r.json())
+                .then(data => { if (typeof cb === 'function') cb(data); })
+                .catch(err => {
+                  console.error('Lỗi gọi API ' + fnName + ':', err);
+                  if (typeof cb === 'function') cb({ success: false, message: 'Lỗi kết nối máy chủ API!' });
+                });
+            }
+          });
+        }
+        return () => {};
+      }
+    })
+  };
+</script>
+<head>
+  <meta charset="UTF-8">
+  <title>Trang Quản Trị - Hệ Thống Sổ Đoàn Khoa QLĐĐ & BĐS</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- Thư viện Flatpickr ép chuẩn định dạng 24 giờ -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/vn.js"></script>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    body { background-color: #f4f6f9; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; overflow-x: hidden; }
+    .top-nav { background: #fff; border-bottom: 1px solid #e5e7eb; padding: 10px 24px 10px 36px; box-shadow: 0 2px 10px rgba(0,0,0,0.03); }
+    .brand-title { font-weight: 700; font-size: 16px; color: #1f2937; }
+    .status-banner { background: #0f5132; color: #fff; padding: 8px 24px 8px 36px; font-size: 13px; }
+    .panel-box { background: #fff; border-radius: 18px; padding: 22px; box-shadow: 0 4px 14px rgba(0,0,0,0.05); margin-bottom: 20px; border: 1px solid #eef2f6; }
+    .swal2-popup { border-radius: 20px !important; font-family: 'Segoe UI', sans-serif !important; }
+
+    .form-control, .form-select { border-radius: 12px !important; padding-left: 12px; padding-right: 12px; }
+    .form-control[readonly].flatpickr-input { background-color: #ffffff; cursor: pointer; }
+    .form-control:disabled, .form-control[disabled].flatpickr-input { background-color: #e9ecef !important; cursor: not-allowed; }
+    .btn { border-radius: 12px !important; transition: all 0.2s ease; }
+    .btn-pill-soft {
+      border-radius: 50px !important; padding: 6px 15px !important; font-weight: 600 !important;
+      font-size: 13px !important; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn-refresh-soft { background-color: #f1f5f9; color: #1e293b; border: 1px solid #e2e8f0; }
+    .btn-refresh-soft:hover { background-color: #e2e8f0; color: #0f172a; }
+    .btn-student-soft { background-color: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+    .btn-student-soft:hover { background-color: #dbeafe; color: #1e40af; }
+
+    .admin-user-pill {
+      display: inline-flex; align-items: center; background-color: #ecfdf5; border: 1px solid #a7f3d0;
+      border-radius: 50px; padding: 5px 14px; font-size: 13px; font-weight: 700; color: #064e3b;
+      box-shadow: 0 2px 6px rgba(16, 185, 129, 0.08);
+    }
+    .admin-user-pill .g-icon { color: #059669; font-weight: 800; margin-right: 7px; font-size: 14px; }
+    .admin-user-pill .pill-divider { width: 1px; height: 16px; background-color: #6ee7b7; margin: 0 10px; }
+    .btn-logout-icon {
+      background: transparent; border: none; color: #ef4444; padding: 2px 4px; border-radius: 50%;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 15px;
+    }
+    .btn-logout-icon:hover { background-color: #fee2e2; color: #dc2626; transform: scale(1.12); }
+
+    .table-responsive { border-radius: 14px; overflow-x: auto; overflow-y: auto; border: 1px solid #e5e7eb; }
+    .table { margin-bottom: 0; }
+    .badge { border-radius: 50px !important; padding: 5px 11px; font-weight: 600; }
+
+    .stat-card-modern {
+      border-radius: 18px; padding: 18px 20px; color: #ffffff; display: flex;
+      justify-content: space-between; align-items: center; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+      transition: transform 0.2s ease; height: 100%;
+    }
+    .stat-card-modern:hover { transform: translateY(-3px); }
+    .stat-grad-green { background: linear-gradient(135deg, #00b074 0%, #059669 100%); }
+    .stat-grad-orange { background: linear-gradient(135deg, #ff8c00 0%, #ff3d00 100%); }
+    .stat-grad-blue { background: linear-gradient(135deg, #3b66f5 0%, #6324eb 100%); }
+    .stat-grad-purple { background: linear-gradient(135deg, #9800f0 0%, #c000db 100%); }
+    .stat-card-title { font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; opacity: 0.95; }
+    .stat-card-value { font-size: 32px; font-weight: 800; line-height: 1.15; margin: 4px 0 8px 0; }
+    .stat-card-pill { display: inline-block; background: rgba(255, 255, 255, 0.22); padding: 4px 12px; border-radius: 50px; font-size: 11.5px; font-weight: 600; }
+    .stat-card-icon { font-size: 36px; opacity: 0.92; margin-left: 12px; }
+
+    .login-overlay {
+      position: fixed; inset: 0; background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .login-portal-card {
+      background: #ffffff; width: 100%; max-width: 420px; border-radius: 24px;
+      padding: 30px 28px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+
+    .hover-sidebar-zone {
+      position: fixed; top: 0; left: 0; height: 100vh; width: 22px; z-index: 2500;
+      transition: width 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .hover-sidebar-zone:hover { width: 300px; }
+    .sidebar-edge-handle {
+      position: absolute; top: 0; left: 0; width: 14px; height: 100%;
+      background: linear-gradient(180deg, #0f172a, #1d4ed8, #059669);
+      box-shadow: 2px 0 8px rgba(15, 23, 42, 0.35); border-top-right-radius: 10px; border-bottom-right-radius: 10px;
+      display: flex; align-items: center; justify-content: center; color: #fff; font-size: 10px; cursor: pointer;
+    }
+    .hover-sidebar-zone:hover .sidebar-edge-handle { opacity: 0; pointer-events: none; }
+    .blue-sidebar-drawer {
+      position: absolute; top: 0; left: 0; width: 300px; height: 100vh;
+      background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%); color: #fff; padding: 20px 14px;
+      border-top-right-radius: 22px; border-bottom-right-radius: 22px; box-shadow: 8px 0 28px rgba(15, 23, 42, 0.45);
+      transform: translateX(-100%); transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+      display: flex; flex-direction: column; overflow-y: auto;
+    }
+    .hover-sidebar-zone:hover .blue-sidebar-drawer { transform: translateX(0); }
+    .sidebar-header-title {
+      font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 0.6px;
+      padding: 6px 10px 14px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+      margin-bottom: 14px; display: flex; align-items: center; gap: 9px; color: #f8fafc;
+    }
+    .sidebar-nav-btn {
+      width: 100%; text-align: left; color: #ffffff; border: 2px solid transparent; border-radius: 16px;
+      padding: 12px 14px; margin-bottom: 12px; font-size: 13.5px; font-weight: 700; display: flex;
+      align-items: center; gap: 11px; transition: all 0.22s ease; cursor: pointer; opacity: 0.88;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+    }
+    .sidebar-nav-btn:hover, .sidebar-nav-btn.active {
+      opacity: 1; border-color: #ffffff; transform: translateX(5px); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38);
+    }
+    .sidebar-nav-btn .nav-icon-badge {
+      width: 32px; height: 32px; border-radius: 10px; background: rgba(255, 255, 255, 0.24);
+      display: inline-flex; align-items: center; justify-content: center; font-size: 15px; flex-shrink: 0;
+    }
+    .nav-color-1 { background: linear-gradient(135deg, #10b981 0%, #059669 100%); }
+    .nav-color-2 { background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); }
+    .nav-color-3 { background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); }
+    .nav-color-4 { background: linear-gradient(135deg, #ec4899 0%, #db2777 100%); }
+
+    .admin-section-pane { display: none; }
+    .admin-section-pane.active { display: block; }
+
+    .reg-window-bar {
+      background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);
+      border: 1.5px solid #86efac;
+      border-radius: 16px;
+      padding: 14px 18px;
+      margin-bottom: 14px;
+    }
+    .global-hen-bar {
+      background: linear-gradient(135deg, #eff6ff 0%, #e0f2fe 100%);
+      border: 1.5px solid #93c5fd;
+      border-radius: 16px;
+      padding: 14px 18px;
+      margin-bottom: 16px;
+    }
+
+    .a4-preview-frame {
+      width: 100%;
+      max-width: 310px;
+      aspect-ratio: 210 / 297;
+      border: 2px dashed #059669;
+      background: #ecfdf5;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border-radius: 12px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+    .a4-preview-frame img { width: 100%; height: 100%; object-fit: cover; }
+
+    .bb-batch-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 6pt 0 8pt 0;
+      font-family: "Times New Roman", Times, serif;
+      font-size: 12.5pt;
+    }
+    .bb-batch-table th, .bb-batch-table td {
+      border: 1pt solid #000000;
+      padding: 4pt 6pt;
+      vertical-align: middle;
+    }
+    .bb-batch-table th {
+      font-weight: bold;
+      text-align: center;
+      background-color: #f8fafc;
+    }
+
+    @page {
+      size: A4 portrait;
+      margin: 0 !important;
+    }
+    @media print {
+      html, body {
+        width: 210mm !important;
+        height: 297mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        overflow: hidden !important;
+      }
+      body > *:not(#printModal) {
+        display: none !important;
+      }
+      #printModal, #printModal .modal-dialog, #printModal .modal-content {
+        position: static !important;
+        transform: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 210mm !important;
+        max-width: 210mm !important;
+        height: 297mm !important;
+        border: none !important;
+        box-shadow: none !important;
+        display: block !important;
+      }
+      #printArea {
+        box-sizing: border-box !important;
+        position: relative !important;
+        width: 210mm !important;
+        max-width: 210mm !important;
+        height: 297mm !important;
+        padding: 1.5cm 1.5cm 1.4cm 2.8cm !important;
+        margin: 0 !important;
+        background: #ffffff !important;
+        color: #000000 !important;
+        font-family: "Times New Roman", Times, serif !important;
+        font-size: 13.5pt !important;
+        line-height: 1.3 !important;
+      }
+      #bbWatermarkCode {
+        position: absolute !important;
+        top: 0.45cm !important;
+        left: 0.7cm !important;
+        font-size: 9.5pt !important;
+        padding: 1.5pt 8pt !important;
+        border-radius: 4pt !important;
+      }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- MÀN HÌNH ĐĂNG NHẬP -->
+  <div id="login-screen" class="login-overlay">
+    <div class="login-portal-card">
+      <div class="text-center mb-3">
+        <div class="d-flex justify-content-center gap-2 mb-2">
+          <img src="https://lh3.googleusercontent.com/d/1MwYCHSnjLRJJXb3B15A99RMeVRevMBrk" style="height: 44px;">
+          <img src="https://lh3.googleusercontent.com/d/1WwszXbv3BdV1Rh1HznXIkg_WLz1k5n6z" style="height: 44px;">
+          <img src="https://lh3.googleusercontent.com/d/1LDp2Qz_uaG-JFwjt7XD8wFzAzidqhTrI" style="height: 44px;">
+        </div>
+        <h6 class="fw-bold text-dark mb-1">ĐĂNG NHẬP QUẢN TRỊ SỔ ĐOÀN</h6>
+        <p class="text-muted small mb-0">Đoàn khoa Quản lý đất đai và Bất động sản</p>
+      </div>
+
+      <form onsubmit="event.preventDefault(); submitCredentialLogin();">
+        <div class="mb-3">
+          <label class="form-label small fw-bold">Tên tài khoản (Email) *</label>
+          <input type="email" id="cred-email" class="form-control" placeholder="Nhập email được cấp quyền" required>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-bold">Mật khẩu *</label>
+          <input type="password" id="cred-pass" class="form-control" placeholder="Nhập mật khẩu" required>
+        </div>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" id="remember-me-chk" checked>
+          <label class="form-check-label small text-secondary fw-semibold" for="remember-me-chk">Ghi nhớ đăng nhập trên thiết bị này</label>
+        </div>
+        <button type="submit" class="btn btn-success w-100 fw-bold py-2">
+          <i class="fas fa-sign-in-alt me-1"></i> Xác nhận Đăng nhập
+        </button>
+      </form>
+      <div id="login-err" class="text-danger small text-center mt-3 fw-semibold"></div>
+    </div>
+  </div>
+
+  <!-- THANH MENU BÊN TRÁI -->
+  <div class="hover-sidebar-zone" title="Đưa chuột vào đây để mở Danh mục Quản lý">
+    <div class="sidebar-edge-handle"><i class="fas fa-chevron-right"></i></div>
+    <div class="blue-sidebar-drawer">
+      <div class="sidebar-header-title"><i class="fas fa-bars"></i> Danh mục Sổ Đoàn</div>
+
+      <button type="button" class="sidebar-nav-btn nav-color-1 active" id="nav-btn-transfer" onclick="switchSection('tab-transfer', this)">
+        <span class="nav-icon-badge"><i class="fas fa-file-export"></i></span>
+        <span>ĐK Chuyển sinh hoạt Đoàn</span>
+      </button>
+
+      <button type="button" class="sidebar-nav-btn nav-color-2" id="nav-btn-all-courses" onclick="switchSection('tab-students-group', this)">
+        <span class="nav-icon-badge"><i class="fas fa-layer-group"></i></span>
+        <span>Quản lý Sổ Đoàn các Khóa</span>
+      </button>
+
+      <button type="button" class="sidebar-nav-btn nav-color-3" id="nav-btn-solac" onclick="switchSection('tab-solac', this)">
+        <span class="nav-icon-badge"><i class="fas fa-circle-question"></i></span>
+        <span>Sổ lạc (Không rõ thông tin)</span>
+      </button>
+
+      <button type="button" class="sidebar-nav-btn nav-color-4 d-none" id="nav-btn-admins" onclick="switchSection('tab-admins', this)">
+        <span class="nav-icon-badge"><i class="fas fa-user-shield"></i></span>
+        <span>Quản trị viên &amp; Cấp quyền</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Thanh điều hướng trên cùng -->
+  <div class="top-nav d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+      <img src="https://lh3.googleusercontent.com/d/1WwszXbv3BdV1Rh1HznXIkg_WLz1k5n6z" style="height: 36px;">
+      <div>
+        <div class="brand-title" id="admin-welcome-banner">Hệ thống Quản lý Sổ Đoàn - Khoa QLĐĐ &amp; BĐS</div>
+        <span class="badge bg-success mt-1" id="current-section-label">ĐK Chuyển sinh hoạt Đoàn</span>
+      </div>
+    </div>
+
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+      <button type="button" class="btn btn-pill-soft btn-student-soft" onclick="goToStudentPage()">
+        <i class="fas fa-external-link-alt"></i> Mở trang Sinh viên
+      </button>
+      <button type="button" class="btn btn-pill-soft btn-refresh-soft" onclick="loadAdminData()">
+        <i class="fas fa-sync-alt"></i> Làm mới
+      </button>
+      <div class="admin-user-pill">
+        <span class="g-icon"><i class="fas fa-user-check"></i></span>
+        <span id="logged-email-display">admin@hcmuaf.edu.vn (P0)</span>
+        <span class="pill-divider"></span>
+        <button type="button" class="btn-logout-icon" onclick="logoutAdmin()" title="Đăng xuất">
+          <i class="fas fa-power-off"></i>
+        </button>
+      </div>
+      <button type="button" class="btn btn-danger btn-pill-soft d-none" id="btn-delete-all-p0" onclick="confirmDeleteAllCurrentSection()">
+        <i class="fas fa-trash-alt"></i> Xóa tất cả
+      </button>
+    </div>
+  </div>
+
+  <!-- Banner hướng dẫn -->
+  <div class="status-banner d-flex justify-content-between flex-wrap gap-2">
+    <span><i class="fas fa-mouse-pointer me-1"></i> Rê chuột vào mép trái màn hình để chuyển nhanh giữa ĐK Chuyển sinh hoạt, Quản lý Sổ Đoàn các Khóa, Sổ lạc và Quản trị viên</span>
+  </div>
+
+  <div class="container-fluid ps-4 pe-4 py-3">
+    <!-- 4 THẺ THỐNG KÊ TỔNG QUAN -->
+    <div class="row g-3 mb-4">
+      <div class="col-xl-3 col-md-6">
+        <div class="stat-card-modern stat-grad-green">
+          <div>
+            <div class="stat-card-title">TỔNG ĐOÀN VIÊN KHOA</div>
+            <div class="stat-card-value" id="st-total-sv">0</div>
+            <div class="stat-card-pill">Tất cả các khóa trên hệ thống</div>
+          </div>
+          <div class="stat-card-icon"><i class="fas fa-users"></i></div>
+        </div>
+      </div>
+
+      <div class="col-xl-3 col-md-6">
+        <div class="stat-card-modern stat-grad-orange">
+          <div>
+            <div class="stat-card-title">ĐƠN ĐĂNG KÝ CHỜ XỬ LÝ</div>
+            <div class="stat-card-value" id="st-pending-dk">0</div>
+            <div class="stat-card-pill">Sinh viên đăng ký rút sổ</div>
+          </div>
+          <div class="stat-card-icon"><i class="fas fa-file-signature"></i></div>
+        </div>
+      </div>
+
+      <div class="col-xl-3 col-md-6">
+        <div class="stat-card-modern stat-grad-blue">
+          <div>
+            <div class="stat-card-title">BẢN MỀM ĐÃ SỐ HÓA</div>
+            <div class="stat-card-value" id="st-soft-copy">0</div>
+            <div class="stat-card-pill">Ảnh A4 lưu trữ trên Drive</div>
+          </div>
+          <div class="stat-card-icon"><i class="fas fa-camera-retro"></i></div>
+        </div>
+      </div>
+
+      <div class="col-xl-3 col-md-6">
+        <div class="stat-card-modern stat-grad-purple">
+          <div>
+            <div class="stat-card-title">SỔ LẠC CẦN ĐỐI CHIẾU</div>
+            <div class="stat-card-value" id="st-lost-books">0</div>
+            <div class="stat-card-pill">Sổ thiếu lớp / MSSV</div>
+          </div>
+          <div class="stat-card-icon"><i class="fas fa-circle-question"></i></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MỤC 1: DANH SÁCH ĐĂNG KÝ CHUYỂN SINH HOẠT ĐOÀN -->
+    <div class="admin-section-pane active" id="tab-transfer">
+      <!-- KHUNG 1: CẤU HÌNH THỜI GIAN MỞ ĐĂNG KÝ RÚT SỔ (CHUẨN 24H) -->
+      <div class="reg-window-bar">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+          <div class="fw-bold text-success">
+            <i class="fas fa-hourglass-half me-1"></i> Cấu hình khung thời gian mở đăng ký rút Sổ Đoàn
+          </div>
+          <span class="badge bg-success" id="reg-window-status-badge">Đang mở tự do</span>
+        </div>
+        <div class="row g-2 align-items-end">
+          <div class="col-lg-3 col-md-6">
+            <div class="form-check form-switch mb-1">
+              <input class="form-check-input" type="checkbox" id="cfg-reg-restricted" onchange="toggleRegWindowInputs()">
+              <label class="form-check-label small fw-bold text-dark" for="cfg-reg-restricted">Giới hạn khung giờ đăng ký</label>
+            </div>
+            <small class="text-muted d-block" style="font-size: 11px;">Tắt nếu muốn cho phép SV đăng ký mọi lúc</small>
+          </div>
+          <div class="col-lg-3 col-md-6">
+            <label class="form-label small fw-bold mb-1">Thời gian mở</label>
+            <input type="text" id="cfg-reg-start" class="form-control form-control-sm" placeholder="dd/mm/yyyy HH:mm">
+          </div>
+          <div class="col-lg-3 col-md-6">
+            <label class="form-label small fw-bold mb-1">Thời gian đóng</label>
+            <input type="text" id="cfg-reg-end" class="form-control form-control-sm" placeholder="dd/mm/yyyy HH:mm">
+          </div>
+          <div class="col-lg-3 col-md-6">
+            <button type="button" class="btn btn-success btn-sm fw-bold w-100 py-2" onclick="saveRegistrationWindow()">
+              <i class="fas fa-save me-1"></i> Lưu khung thời gian
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- KHUNG 2: ĐẶT LỊCH HẸN LẤY SỔ CHUNG CHO TẤT CẢ SINH VIÊN (TỪ GIỜ ĐẾN GIỜ) -->
+      <div class="global-hen-bar">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+          <div class="fw-bold text-primary">
+            <i class="fas fa-calendar-check me-1"></i> Đặt lịch hẹn nhận Sổ Đoàn
+          </div>
+          <span class="badge bg-primary" id="global-hen-status-badge">Chưa đặt lịch hẹn chung</span>
+        </div>
+        <div class="row g-2 align-items-end">
+          <div class="col-lg-3 col-md-6">
+            <label class="form-label small fw-bold mb-1">Thời gian lấy</label>
+            <input type="text" id="global-hen-from" class="form-control form-control-sm" placeholder="dd/mm/yyyy HH:mm">
+          </div>
+          <div class="col-lg-3 col-md-6">
+            <label class="form-label small fw-bold mb-1">Đến lúc</label>
+            <input type="text" id="global-hen-to" class="form-control form-control-sm" placeholder="dd/mm/yyyy HH:mm">
+          </div>
+          <div class="col-lg-4 col-md-8">
+            <label class="form-label small fw-bold mb-1">Nội dung hiển thị cho Sinh viên</label>
+            <input type="text" id="global-hen-text" class="form-control form-control-sm fw-semibold text-primary" placeholder="Tự động tạo khi chọn ngày giờ...">
+          </div>
+          <div class="col-lg-2 col-md-4 d-flex gap-1">
+            <button type="button" class="btn btn-primary btn-sm fw-bold flex-grow-1 py-2" onclick="saveGlobalAppointment()">
+              <i class="fas fa-users me-1"></i> Áp dụng
+            </button>
+            <button type="button" class="btn btn-outline-secondary btn-sm py-2 px-2" title="Xóa lịch hẹn chung" onclick="clearGlobalAppointment()">
+              <i class="fas fa-times"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-box">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+          <h6 class="fw-bold text-success mb-0"><i class="fas fa-file-export me-1"></i> Danh sách Sinh viên Đăng ký Chuyển sinh hoạt Đoàn</h6>
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-primary btn-sm fw-bold px-3 d-none" id="btn-batch-print" onclick="openBatchPrintModal()">
+              <i class="fas fa-users-cog me-1"></i> Lập Biên bản Danh sách (<span id="selected-dk-count">0</span>)
+            </button>
+            <input type="text" id="search-dk" class="form-control form-control-sm w-auto" placeholder="Tìm theo Mã đơn, MSSV, Tên..." onkeyup="renderTransferTable()">
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm table-bordered table-hover small align-middle text-center">
+            <thead class="table-light">
+              <tr>
+                <th style="width: 36px;">
+                  <input type="checkbox" class="form-check-input" id="chk-all-dk" title="Chọn tất cả" onchange="toggleAllTransferCheckboxes(this)">
+                </th>
+                <th>Mã Đơn</th>
+                <th>Thời gian ĐK</th>
+                <th>MSSV</th>
+                <th>Họ tên</th>
+                <th>Lớp (Khóa)</th>
+                <th>SĐT</th>
+                <th>Lý do</th>
+                <th>Thời gian hẹn lấy sổ</th>
+                <th>Trạng thái</th>
+                <th>Biên bản nhận Sổ Đoàn</th>
+                <th>Chụp ảnh &amp; Duyệt</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-transfer"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- MỤC 2: QUẢN LÝ SỔ ĐOÀN TẤT CẢ CÁC KHÓA -->
+    <div class="admin-section-pane" id="tab-students-group">
+      <div class="row g-3">
+        <div class="col-lg-3">
+          <div class="panel-box border border-primary">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <h6 class="fw-bold text-primary mb-0 small"><i class="fas fa-file-excel me-1"></i> Nhập DS Excel</h6>
+              <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 small" onclick="downloadSampleExcel()">File mẫu</button>
+            </div>
+            <input type="file" id="excel-file-input" class="form-control form-control-sm mb-2" accept=".xlsx,.xls,.csv">
+            <button type="button" class="btn btn-primary btn-sm w-100 fw-bold" onclick="handleExcelUpload()">Tải lên Hệ thống</button>
+          </div>
+
+          <div class="panel-box">
+            <h6 class="fw-bold text-success mb-2 small"><i class="fas fa-user-plus me-1"></i> Thêm lẻ Đoàn viên</h6>
+            <input type="text" id="sv-mssv" class="form-control form-control-sm mb-2" placeholder="MSSV *">
+            <input type="text" id="sv-name" class="form-control form-control-sm mb-2" placeholder="Họ và tên *">
+            <input type="text" id="sv-class" class="form-control form-control-sm mb-2" placeholder="Chi đoàn (VD: DH26QL) *">
+            <select id="sv-khoa" class="form-select form-select-sm mb-2 fw-semibold">
+              <option value="2021">Khóa 2021</option>
+              <option value="2022">Khóa 2022</option>
+              <option value="2023">Khóa 2023</option>
+              <option value="2024">Khóa 2024</option>
+              <option value="2025">Khóa 2025</option>
+              <option value="2026" selected>Khóa 2026</option>
+              <option value="2027">Khóa 2027</option>
+            </select>
+            <button type="button" class="btn btn-success btn-sm w-100 fw-bold" onclick="addStudent()">Thêm Đoàn viên</button>
+          </div>
+        </div>
+
+        <div class="col-lg-9">
+          <div class="panel-box">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <select id="filter-khoa-select" class="form-select form-select-sm fw-bold border-success text-success" style="width: auto; min-width: 250px;" onchange="renderStudentGroupTable()">
+                  <option value="2022" selected>🎓 Khóa 2022</option>
+                  <option value="TRUONG">🏛️ Khóa 2023 - 2024 - 2025</option>
+                  <option value="2026">📘 Khóa 2026</option>
+                  <option value="2027">📸 Khóa 2027</option>
+                  <option value="OTHER">📂 Khóa khác</option>
+                  <option value="ALL">📚 Tất cả các Khóa</option>
+                </select>
+                <input type="text" id="search-sv" class="form-control form-control-sm" style="width: 220px;" placeholder="Tìm MSSV, Họ tên, Lớp..." onkeyup="renderStudentGroupTable()">
+              </div>
+              <span class="badge bg-success" id="sv-count-badge">Hiển thị: 0 SV</span>
+            </div>
+            <div class="table-responsive" style="max-height: 560px;">
+              <table class="table table-sm table-bordered table-hover small align-middle text-center">
+                <thead class="table-light sticky-top">
+                  <tr>
+                    <th>MSSV</th>
+                    <th>Họ và tên</th>
+                    <th>Lớp</th>
+                    <th>Khóa</th>
+                    <th>Nơi lưu sổ</th>
+                    <th>Tình trạng sổ</th>
+                    <th>Ảnh Sổ / Biên bản</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-students"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MỤC 3: SỔ LẠC KHÔNG CÓ THÔNG TIN LỚP/MSSV -->
+    <div class="admin-section-pane" id="tab-solac">
+      <div class="row g-3">
+        <div class="col-lg-4">
+          <div class="panel-box border border-primary">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <h6 class="fw-bold text-primary mb-0 small"><i class="fas fa-file-excel me-1"></i> Nhập DS Sổ Lạc Excel</h6>
+              <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 small" onclick="downloadSampleLostExcel()">File mẫu</button>
+            </div>
+            <input type="file" id="lost-excel-input" class="form-control form-control-sm mb-2" accept=".xlsx,.xls,.csv">
+            <button type="button" class="btn btn-primary btn-sm w-100 fw-bold" onclick="handleLostExcelUpload()">Tải lên Hệ thống</button>
+          </div>
+
+          <div class="panel-box border border-danger">
+            <h6 class="fw-bold text-danger mb-3"><i class="fas fa-plus-circle me-1"></i> Ghi nhận Sổ Lạc lẻ</h6>
+            <div class="mb-2">
+              <label class="form-label small fw-bold">Họ và tên ghi trên sổ *</label>
+              <input type="text" id="lost-hoten" class="form-control form-control-sm" placeholder="Nhập họ tên trên bìa sổ">
+            </div>
+            <div class="mb-3">
+              <label class="form-label small fw-bold">Đặc điểm nhận dạng (Ngày sinh, quê quán...)</label>
+              <textarea id="lost-mota" class="form-control form-control-sm" rows="3" placeholder="VD: Sinh ngày 12/05/2005, quê Đồng Nai, vào Đoàn năm 2021..."></textarea>
+            </div>
+            <button type="button" class="btn btn-danger btn-sm w-100 fw-bold py-2" onclick="addLostBook()">
+              <i class="fas fa-save me-1"></i> Lưu vào mục Sổ Lạc
+            </button>
+          </div>
+        </div>
+
+        <div class="col-lg-8">
+          <div class="panel-box">
+            <h6 class="fw-bold text-danger mb-3"><i class="fas fa-circle-question me-1"></i> Danh sách Sổ Đoàn Lạc (Thiếu MSSV / Lớp)</h6>
+            <div class="table-responsive">
+              <table class="table table-sm table-bordered table-hover small align-middle text-center">
+                <thead class="table-light">
+                  <tr>
+                    <th>Mã Sổ Lạc</th>
+                    <th>Họ tên trên sổ</th>
+                    <th>Ghi chú nhận dạng</th>
+                    <th>Ảnh chụp sổ</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-solac"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MỤC 4: QUẢN TRỊ VIÊN & CẤP QUYỀN (CHỈ DÀNH CHO P0) -->
+    <div class="admin-section-pane" id="tab-admins">
+      <div class="row g-3">
+        <div class="col-lg-4">
+          <div class="panel-box border border-info">
+            <h6 class="fw-bold text-info mb-3"><i class="fas fa-user-plus me-1"></i> Cấp quyền / Cập nhật Cán bộ</h6>
+            
+            <div class="mb-2">
+              <label class="form-label small fw-bold text-success">Nhập nhanh MSSV (Tự ghép @st.hcmuaf.edu.vn)</label>
+              <div class="input-group input-group-sm">
+                <input type="text" id="adm-quick-mssv" class="form-control" placeholder="VD: 24124226" oninput="autoFillAdminStudentEmail(this.value)">
+                <span class="input-group-text bg-light text-muted fw-semibold">@st.hcmuaf.edu.vn</span>
+              </div>
+            </div>
+
+            <div class="mb-2">
+              <label class="form-label small fw-bold">Email đăng nhập *</label>
+              <input type="email" id="adm-email" class="form-control form-control-sm" placeholder="VD: abc@st.hcmuaf.edu.vn">
+            </div>
+            <div class="mb-2">
+              <label class="form-label small fw-bold">Họ và tên *</label>
+              <input type="text" id="adm-name" class="form-control form-control-sm" placeholder="Nhập họ tên">
+            </div>
+            <div class="mb-2">
+              <label class="form-label small fw-bold">Mật khẩu *</label>
+              <input type="text" id="adm-pass" class="form-control form-control-sm" placeholder="Nhập mật khẩu">
+            </div>
+            <div class="mb-2">
+              <label class="form-label small fw-bold">Chức vụ</label>
+              <input type="text" id="adm-role-title" class="form-control form-control-sm" placeholder="VD: Phó Bí thư / UV BCH">
+            </div>
+            <div class="mb-3">
+              <label class="form-label small fw-bold">Phân quyền hệ thống *</label>
+              <select id="adm-quyen" class="form-select form-select-sm fw-bold">
+                <option value="P1" selected>P1 - Cán bộ xử lý hồ sơ</option>
+                <option value="P0">P0 - Toàn quyền hệ thống</option>
+              </select>
+            </div>
+            <button type="button" class="btn btn-info text-white fw-bold btn-sm w-100 py-2" onclick="saveAdminUser()">
+              <i class="fas fa-check-circle me-1"></i> Lưu &amp; Cấp quyền
+            </button>
+          </div>
+        </div>
+
+        <div class="col-lg-8">
+          <div class="panel-box">
+            <h6 class="fw-bold text-dark mb-3"><i class="fas fa-users-cog text-info me-1"></i> Danh sách Quản trị viên Đoàn khoa</h6>
+            <div class="table-responsive">
+              <table class="table table-sm table-bordered table-hover small align-middle text-center">
+                <thead class="table-info">
+                  <tr>
+                    <th>Email</th>
+                    <th>Họ tên</th>
+                    <th>Mật khẩu</th>
+                    <th>Chức vụ</th>
+                    <th>Quyền</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-admins"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL ĐẶT LỊCH HẸN RIÊNG CHO TỪNG SINH VIÊN (TỪ GIỜ ĐẾN GIỜ) -->
+  <div class="modal fade" id="appointmentModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content" style="border-radius: 20px;">
+        <div class="modal-header bg-primary text-white" style="border-top-left-radius: 20px; border-top-right-radius: 20px;">
+          <h6 class="modal-title fw-bold"><i class="fas fa-calendar-check me-2"></i>Chỉnh Sửa Lịch Hẹn Riêng (24 giờ)</h6>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="hen-madon">
+          <input type="hidden" id="hen-mssv">
+          <div class="alert alert-light border small mb-3" id="hen-sv-info"></div>
+          <div class="row g-2 mb-2">
+            <div class="col-4">
+              <label class="form-label small fw-bold">Ngày hẹn</label>
+              <input type="text" id="hen-single-date" class="form-control form-control-sm" placeholder="dd/mm/yyyy">
+            </div>
+            <div class="col-4">
+              <label class="form-label small fw-bold">Từ</label>
+              <input type="text" id="hen-single-from" class="form-control form-control-sm" placeholder="HH:mm">
+            </div>
+            <div class="col-4">
+              <label class="form-label small fw-bold">Đến</label>
+              <input type="text" id="hen-single-to" class="form-control form-control-sm" placeholder="HH:mm">
+            </div>
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-bold">Nội dung lịch hẹn hiển thị cho Sinh viên *</label>
+            <input type="text" id="hen-text" class="form-control form-control-sm fw-semibold text-primary" placeholder="VD: 13:30 - 16:30 ngày 20/12/2026 tại VP Đoàn khoa">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Hủy</button>
+          <button type="button" class="btn btn-primary fw-bold btn-sm px-4" onclick="submitAppointment()">
+            <i class="fas fa-save me-1"></i> Lưu lịch hẹn
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CHỈNH SỬA THÔNG TIN ĐOÀN VIÊN -->
+  <div class="modal fade" id="editStudentModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content" style="border-radius: 20px;">
+        <div class="modal-header bg-warning text-dark" style="border-top-left-radius: 20px; border-top-right-radius: 20px;">
+          <h6 class="modal-title fw-bold"><i class="fas fa-pen me-2"></i>Chỉnh sửa Thông tin Đoàn viên</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="edit-sv-old-mssv">
+          <div class="mb-2">
+            <label class="form-label small fw-bold">MSSV *</label>
+            <input type="text" id="edit-sv-mssv" class="form-control form-control-sm">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-bold">Họ và tên *</label>
+            <input type="text" id="edit-sv-hoten" class="form-control form-control-sm">
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label class="form-label small fw-bold">Chi đoàn (Lớp)</label>
+              <input type="text" id="edit-sv-lop" class="form-control form-control-sm">
+            </div>
+            <div class="col-6">
+              <label class="form-label small fw-bold">Khóa</label>
+              <select id="edit-sv-khoa" class="form-select form-select-sm">
+                <option value="2021">2021</option>
+                <option value="2022">2022</option>
+                <option value="2023">2023</option>
+                <option value="2024">2024</option>
+                <option value="2025">2025</option>
+                <option value="2026">2026</option>
+                <option value="2027">2027</option>
+              </select>
+            </div>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label class="form-label small fw-bold">Nơi lưu sổ</label>
+              <select id="edit-sv-noiluu" class="form-select form-select-sm">
+                <option value="VP Đoàn khoa">VP Đoàn khoa</option>
+                <option value="VP Đoàn trường">VP Đoàn trường</option>
+                <option value="Đã bàn giao">Đã bàn giao</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label small fw-bold">Tình trạng sổ</label>
+              <input type="text" id="edit-sv-trangthai" class="form-control form-control-sm">
+            </div>
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-bold">Ghi chú</label>
+            <input type="text" id="edit-sv-ghichu" class="form-control form-control-sm">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Hủy</button>
+          <button type="button" class="btn btn-warning fw-bold btn-sm px-4" onclick="submitEditStudent()">Lưu thay đổi</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CHỈNH SỬA MẬT KHẨU & QUYỀN ADMIN (DÀNH CHO P0) -->
+  <div class="modal fade" id="editAdminModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content" style="border-radius: 20px;">
+        <div class="modal-header bg-info text-white" style="border-top-left-radius: 20px; border-top-right-radius: 20px;">
+          <h6 class="modal-title fw-bold"><i class="fas fa-pen me-2"></i>Chỉnh sửa Tài khoản &amp; Mật khẩu Cán bộ</h6>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-2">
+            <label class="form-label small fw-bold">Email đăng nhập</label>
+            <input type="email" id="edit-adm-email" class="form-control form-control-sm bg-light" readonly>
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-bold">Họ và tên *</label>
+            <input type="text" id="edit-adm-hoten" class="form-control form-control-sm">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-bold">Mật khẩu mới *</label>
+            <input type="text" id="edit-adm-pass" class="form-control form-control-sm border-primary fw-bold">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-bold">Chức vụ</label>
+            <input type="text" id="edit-adm-chucvu" class="form-control form-control-sm">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-bold">Quyền hệ thống</label>
+            <select id="edit-adm-quyen" class="form-select form-select-sm fw-bold">
+              <option value="P1">P1 - Cán bộ xử lý hồ sơ</option>
+              <option value="P0">P0 - Toàn quyền hệ thống</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Hủy</button>
+          <button type="button" class="btn btn-info text-white fw-bold btn-sm px-4" onclick="submitEditAdmin()">Cập nhật tài khoản</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CHỤP ẢNH / TẢI ẢNH CHUẨN A4 ĐỨNG -->
+  <div class="modal fade" id="cameraModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-content" style="border-radius: 20px;">
+        <div class="modal-header bg-success text-white" style="border-top-left-radius: 20px; border-top-right-radius: 20px;">
+          <h6 class="modal-title fw-bold"><i class="fas fa-camera me-2"></i>Chụp / Tải Ảnh Sổ Đoàn &amp; Biên Bản (Khổ A4 Đứng)</h6>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body text-center">
+          <div class="fw-bold text-dark mb-2" id="camStudentInfo"></div>
+          <div class="mb-3" id="camTypeWrapper">
+            <label class="form-label small fw-bold me-2">Loại ảnh lưu trữ:</label>
+            <select id="camImageType" class="form-select form-select-sm d-inline-block w-auto fw-semibold">
+              <option value="so">Ảnh trang thông tin Sổ Đoàn (Bản mềm)</option>
+              <option value="bienban">Ảnh Biên bản bàn giao có chữ ký SV</option>
+            </select>
+          </div>
+
+          <div class="d-flex justify-content-center gap-2 mb-3 flex-wrap">
+            <label class="btn btn-primary btn-sm fw-bold mb-0 px-3 py-2">
+              <i class="fas fa-camera me-1"></i> Chụp ảnh trực tiếp (Camera)
+              <input type="file" accept="image/*" capture="environment" hidden onchange="handleFileUpload(event)">
+            </label>
+            <label class="btn btn-outline-success btn-sm fw-bold mb-0 px-3 py-2">
+              <i class="fas fa-folder-open me-1"></i> Chọn ảnh từ thiết bị
+              <input type="file" accept="image/*" hidden onchange="handleFileUpload(event)">
+            </label>
+          </div>
+
+          <div>
+            <small class="text-muted d-block mb-1">Khung hiển thị chuẩn khổ giấy A4 đứng (Tự động xoay dọc nếu ảnh bị ngang):</small>
+            <div class="a4-preview-frame" id="a4PreviewContainer">
+              <span class="text-muted small p-3">Chưa có ảnh chụp.<br>Bấm nút phía trên để chụp hoặc chọn ảnh.</span>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Đóng</button>
+          <button type="button" class="btn btn-success btn-sm fw-bold px-4" id="btnSavePhoto" disabled onclick="uploadCapturedPhoto()">
+            <i class="fas fa-cloud-upload-alt me-1"></i> Lưu ảnh lên Drive &amp; Sheet
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL BIÊN BẢN BÀN GIAO SỔ ĐOÀN -->
+  <div class="modal fade" id="printModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-content" style="border-radius: 20px;">
+        <div class="modal-header no-print">
+          <h6 class="modal-title fw-bold">Biên bản bàn giao Sổ Đoàn viên (Thể thức chuẩn A4)</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body position-relative" id="printArea" style="box-sizing: border-box; font-family: 'Times New Roman', Times, serif; font-size: 14pt; line-height: 1.35; color: #000; padding: 2.0cm 1.5cm 2.0cm 3.0cm;">
+          <div id="bbWatermarkCode" style="position: absolute; top: 0.45cm; left: 0.7cm; font-size: 9.5pt; font-family: 'Times New Roman', serif; color: rgba(0, 0, 0, 0.35); border: 0.8pt solid rgba(0, 0, 0, 0.25); border-radius: 4pt; padding: 1.5pt 8pt; letter-spacing: 0.4pt;">
+            DK00001
+          </div>
+
+          <table style="width: 100%; border-collapse: collapse; border: none; margin-bottom: 12pt;">
+            <tr>
+              <td style="width: 48%; text-align: center; vertical-align: top; font-size: 14pt; line-height: 1.15; border: none; padding: 0;">
+                <div>ĐOÀN TRƯỜNG ĐH NÔNG LÂM</div>
+                <div>THÀNH PHỐ HỒ CHÍ MINH</div>
+                <div style="font-weight: bold;">ĐOÀN KHOA QUẢN LÝ ĐẤT ĐAI</div>
+                <div style="font-weight: bold;">VÀ BẤT ĐỘNG SẢN</div>
+                <div style="margin-top: 2pt; margin-bottom: 2pt; letter-spacing: 1pt;">***</div>
+                <div style="font-size: 14pt;">Số:...-BB/ĐTN-QLĐĐ&amp;BDS</div>
+              </td>
+              <td style="width: 52%; text-align: right; vertical-align: top; line-height: 1.25; border: none; padding: 0;">
+                <div style="font-size: 15pt; font-weight: bold;">
+                  <span style="border-bottom: 1.15pt solid #000000; padding-bottom: 2pt; display: inline-block;">ĐOÀN TNCS HỒ CHÍ MINH</span>
+                </div>
+                <div id="bbNgayThang" style="margin-top: 38pt; font-size: 13pt; font-style: italic; text-align: right;">
+                  TP. Hồ Chí Minh, ngày ... tháng ... năm 2026
+                </div>
+              </td>
+            </tr>
+          </table>
+
+          <div style="text-align: center; margin-top: 14pt; margin-bottom: 12pt;">
+            <div style="font-size: 16pt; font-weight: bold; letter-spacing: 0.5pt;">BIÊN BẢN</div>
+            <div style="font-size: 14pt; font-weight: bold; margin-top: 2pt;">
+              Về việc bàn giao Sổ đoàn viên phục vụ công tác chuyển sinh hoạt Đoàn
+            </div>
+          </div>
+
+          <p id="bbMoDau" style="text-indent: 1.0cm; text-align: justify; margin-top: 4pt; margin-bottom: 6pt; line-height: 1.35;">
+            Hôm nay, vào lúc ... giờ ... phút, ngày ... tháng ... năm 2026, tại Văn phòng Đoàn khoa, chúng tôi tiến hành lập biên bản bàn giao Sổ đoàn viên phục vụ công tác chuyển sinh hoạt Đoàn, cụ thể như sau:
+          </p>
+
+          <p style="font-size: 14pt; font-weight: bold; text-align: left; text-indent: 1.0cm; margin-top: 10pt; margin-bottom: 4pt;">
+            I. THÔNG TIN ĐOÀN VIÊN
+          </p>
+          <div id="bbStudentSectionBody">
+            <p style="text-indent: 1.0cm; text-align: justify; margin: 3pt 0;">
+              - Họ và tên: <strong id="bbHoTen"></strong>.
+            </p>
+            <p style="text-indent: 1.0cm; text-align: justify; margin: 3pt 0;">
+              - Mã số sinh viên: <strong id="bbMssv"></strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Chi đoàn: <strong id="bbLop"></strong>.
+            </p>
+          </div>
+
+          <p style="font-size: 14pt; font-weight: bold; text-align: left; text-indent: 1.0cm; margin-top: 10pt; margin-bottom: 4pt;">
+            II. NỘI DUNG BÀN GIAO
+          </p>
+          <p id="bbNoiDungIntro" style="text-indent: 1.0cm; text-align: justify; margin: 3pt 0;">
+            Đoàn khoa Quản lý đất đai và Bất động sản tiến hành bàn giao cho đoàn viên:
+          </p>
+          <p style="text-indent: 1.0cm; text-align: justify; margin: 3pt 0;">
+            - Tên tài liệu: Sổ đoàn viên.
+          </p>
+          <p id="bbSoLuongText" style="text-indent: 1.0cm; text-align: justify; margin: 3pt 0;">
+            - Số lượng: 01 (một) quyển.
+          </p>
+          <p style="text-indent: 1.0cm; text-align: justify; margin: 3pt 0;">
+            - Tình trạng sổ: Nguyên vẹn, đầy đủ thông tin và dấu xác nhận.
+          </p>
+          <p style="text-indent: 1.0cm; text-align: justify; margin: 3pt 0;">
+            - Mục đích bàn giao: Phục vụ việc thực hiện thủ tục chuyển sinh hoạt Đoàn theo quy định.
+          </p>
+
+          <p style="font-size: 14pt; font-weight: bold; text-align: left; text-indent: 1.0cm; margin-top: 10pt; margin-bottom: 4pt;">
+            III. XÁC NHẬN
+          </p>
+          <p id="bbXacNhan1" style="text-indent: 1.0cm; text-align: justify; margin: 3pt 0;">
+            Đoàn viên xác nhận đã nhận đủ 01 (một) quyển Sổ đoàn viên từ Đoàn khoa Quản lý đất đai và Bất động sản.
+          </p>
+          <p id="bbXacNhan2" style="text-indent: 1.0cm; text-align: justify; margin: 3pt 0;">
+            Đoàn viên có trách nhiệm bảo quản Sổ đoàn viên và chủ động liên hệ với tổ chức Đoàn nơi chuyển đến để tiếp tục thực hiện các thủ tục chuyển sinh hoạt Đoàn theo quy định.
+          </p>
+          <p style="text-indent: 1.0cm; text-align: justify; margin: 3pt 0;">
+            Biên bản được lập thành 02 bản, mỗi bên giữ 01 bản để làm căn cứ đối chiếu và lưu trữ.
+          </p>
+          <p id="bbKetThuc" style="text-indent: 1.0cm; text-align: justify; margin: 3pt 0;">
+            Biên bản kết thúc vào lúc ... giờ ... phút cùng ngày./.
+          </p>
+
+          <table id="bbSignatureTable" style="width: 100%; border-collapse: collapse; border: none; margin-top: 16pt; text-align: center;">
+            <tr>
+              <td id="bbLeftSignCell" style="width: 50%; vertical-align: top; font-size: 13pt; line-height: 1.2; border: none; padding: 0;">
+                <div style="font-weight: bold;">TM. BAN CHẤP HÀNH ĐOÀN KHOA</div>
+                <div id="bbChucVuKy" style="font-weight: normal; margin-top: 2pt; min-height: 16pt;">&nbsp;</div>
+                <div style="height: 50pt;">&nbsp;</div>
+                <div id="bbNguoiKy" style="font-weight: bold;"></div>
+              </td>
+              <td id="bbRightSignCell" style="width: 50%; vertical-align: top; font-size: 13pt; line-height: 1.2; border: none; padding: 0;">
+                <div style="font-weight: bold;">ĐOÀN VIÊN NHẬN SỔ</div>
+                <div style="font-weight: normal; margin-top: 2pt; min-height: 16pt;">&nbsp;</div>
+                <div style="height: 50pt;">&nbsp;</div>
+                <div id="bbSvKy" style="font-weight: bold;"></div>
+              </td>
+            </tr>
+          </table>
+        </div>
+        <div class="modal-footer no-print">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Đóng</button>
+          <button type="button" class="btn btn-primary btn-sm fw-bold px-3" onclick="promptSignerAndExportWord()">
+            <i class="fas fa-file-word me-1"></i> Xuất Word (.doc)
+          </button>
+          <button type="button" class="btn btn-success btn-sm fw-bold px-4" onclick="promptSignerAndPrint()">
+            <i class="fas fa-print me-1"></i> In Biên Bản (A4)
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    const STORAGE_KEY = 'QLDD_SODOAN_ADMIN_V1';
+    let dbCache = { sinhVien: [], dangKy: [], soLac: [], admins: [], regWindow: {}, stats: {} };
+    let currentAdmin = { email: '', hoTen: '', quyen: 'P1' };
+    let currentActiveTab = 'tab-transfer';
+    let photoTarget = { sheet: '', id: '', name: '', maDon: '', mssv: '' };
+    let finalBase64Portrait = '';
+    let webAppBaseUrl = '';
+    let selectedTransferCodes = new Set();
+    let currentPrintMode = 'single';
+    let currentBatchList = [];
+
+    // Các bộ chọn ngày giờ chuẩn 24 giờ (Flatpickr)
+    let fpStart = null;
+    let fpEnd = null;
+    let fpGlobalFrom = null, fpGlobalTo = null;
+    let fpSingleDate = null, fpSingleFrom = null, fpSingleTo = null;
+
+    function buildRangeAppointmentText(dateVal, fromVal, toVal) {
+      if (!dateVal && !fromVal && !toVal) return '';
+      let timePart = '';
+      if (fromVal && toVal) timePart = `${fromVal} - ${toVal}`;
+      else if (fromVal) timePart = `Từ ${fromVal}`;
+      else if (toVal) timePart = `Đến ${toVal}`;
+
+      if (timePart && dateVal) return `${timePart} ngày ${dateVal} tại VP Đoàn khoa`;
+      if (dateVal) return `Ngày ${dateVal} tại VP Đoàn khoa`;
+      return `${timePart} tại VP Đoàn khoa`;
+    }
+
+    function updateGlobalHenPreview() {
+      const f = fpGlobalFrom && fpGlobalFrom.altInput ? fpGlobalFrom.altInput.value : '';
+      const t = fpGlobalTo && fpGlobalTo.altInput ? fpGlobalTo.altInput.value : '';
+      if (!f && !t) return;
+
+      const formatPart = (str) => {
+        const p = str.split(' ');
+        return p.length === 2 ? `${p[1]} ngày ${p[0]}` : str;
+      };
+
+      if (f && t) {
+        const [d1, h1] = f.split(' ');
+        const [d2, h2] = t.split(' ');
+        document.getElementById('global-hen-text').value = (d1 === d2)
+          ? `${h1} - ${h2} ngày ${d1} tại VP Đoàn khoa`
+          : `Từ ${formatPart(f)} đến ${formatPart(t)} tại VP Đoàn khoa`;
+      } else if (f) {
+        document.getElementById('global-hen-text').value = `Từ ${formatPart(f)} tại VP Đoàn khoa`;
+      } else {
+        document.getElementById('global-hen-text').value = `Đến ${formatPart(t)} tại VP Đoàn khoa`;
+      }
+    }
+
+    function updateSingleHenPreview() {
+      const d = document.getElementById('hen-single-date').value;
+      const f = document.getElementById('hen-single-from').value;
+      const t = document.getElementById('hen-single-to').value;
+      const txt = buildRangeAppointmentText(d, f, t);
+      if (txt) document.getElementById('hen-text').value = txt;
+    }
+
+    function init24HourPickers() {
+      const commonOpts = {
+        enableTime: true,
+        time_24hr: true,
+        dateFormat: "Y-m-d\\TH:i",
+        altInput: true,
+        altFormat: "d/m/Y H:i",
+        locale: "vn"
+      };
+
+      fpStart = flatpickr("#cfg-reg-start", commonOpts);
+      fpEnd = flatpickr("#cfg-reg-end", commonOpts);
+
+      // Lịch hẹn chung (đồng bộ 2 ô y hệt ở trên)
+      fpGlobalFrom = flatpickr("#global-hen-from", { ...commonOpts, onChange: updateGlobalHenPreview });
+      fpGlobalTo   = flatpickr("#global-hen-to",   { ...commonOpts, onChange: updateGlobalHenPreview });
+
+      // Lịch hẹn riêng
+      const dateOnlyOpts = { dateFormat: "d/m/Y", locale: "vn" };
+      const timeOnlyOpts = { enableTime: true, noCalendar: true, dateFormat: "H:i", time_24hr: true, locale: "vn" };
+      fpSingleDate = flatpickr("#hen-single-date", { ...dateOnlyOpts, onChange: updateSingleHenPreview });
+      fpSingleFrom = flatpickr("#hen-single-from", { ...timeOnlyOpts, onChange: updateSingleHenPreview });
+      fpSingleTo   = flatpickr("#hen-single-to",   { ...timeOnlyOpts, onChange: updateSingleHenPreview });
+    }
+
+    function goToStudentPage() {
+  window.open('index.html', '_blank');
+} else {
+        google.script.run.withSuccessHandler(url => {
+          webAppBaseUrl = url;
+          window.open(url, '_blank');
+        }).getWebAppUrl();
+      }
+    }
+
+    function toast(icon, title, text = '') {
+      Swal.fire({ icon, title, text, confirmButtonColor: '#0f5132', confirmButtonText: 'Đóng' });
+    }
+
+    // ==================== CẤU HÌNH KHUNG THỜI GIAN ĐĂNG KÝ (24H) ====================
+    function toggleRegWindowInputs() {
+      const restricted = document.getElementById('cfg-reg-restricted').checked;
+      document.getElementById('cfg-reg-start').disabled = !restricted;
+      document.getElementById('cfg-reg-end').disabled = !restricted;
+      if (fpStart && fpStart.altInput) fpStart.altInput.disabled = !restricted;
+      if (fpEnd && fpEnd.altInput) fpEnd.altInput.disabled = !restricted;
+    }
+
+    function renderRegWindowConfig(cfg) {
+      if (!cfg) return;
+      document.getElementById('cfg-reg-restricted').checked = !!cfg.isRestricted;
+      if (fpStart) fpStart.setDate(cfg.startTime || '', false);
+      else document.getElementById('cfg-reg-start').value = cfg.startTime || '';
+
+      if (fpEnd) fpEnd.setDate(cfg.endTime || '', false);
+      else document.getElementById('cfg-reg-end').value = cfg.endTime || '';
+
+      toggleRegWindowInputs();
+
+      const badge = document.getElementById('reg-window-status-badge');
+      if (!cfg.isRestricted) {
+        badge.className = 'badge bg-success';
+        badge.innerText = 'Đang mở tự do (Không giới hạn)';
+      } else if (cfg.allowed) {
+        badge.className = 'badge bg-primary';
+        badge.innerText = cfg.statusMessage;
+      } else {
+        badge.className = 'badge bg-danger';
+        badge.innerText = cfg.statusMessage;
+      }
+
+      const globalHenInput = document.getElementById('global-hen-text');
+      const globalHenBadge = document.getElementById('global-hen-status-badge');
+      if (globalHenInput) globalHenInput.value = cfg.globalAppointment || '';
+      if (globalHenBadge) {
+        if (cfg.globalAppointment) {
+          globalHenBadge.className = 'badge bg-primary';
+          globalHenBadge.innerText = 'Lịch hẹn chung: ' + cfg.globalAppointment;
+        } else {
+          globalHenBadge.className = 'badge bg-secondary';
+          globalHenBadge.innerText = 'Chưa đặt lịch hẹn chung';
+        }
+      }
+    }
+
+    function saveRegistrationWindow() {
+      const isRestricted = document.getElementById('cfg-reg-restricted').checked;
+      const startTime = document.getElementById('cfg-reg-start').value;
+      const endTime = document.getElementById('cfg-reg-end').value;
+
+      if (isRestricted && !startTime && !endTime) {
+        return toast('warning', 'Thiếu thời gian', 'Vui lòng chọn ít nhất Thời gian mở hoặc Thời gian đóng đăng ký!');
+      }
+
+      google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+          renderRegWindowConfig(res.config);
+          toast('success', 'Đã lưu cấu hình', res.message);
+        } else {
+          toast('error', 'Không hợp lệ', res.message);
+        }
+      }).adminSaveRegistrationWindow({ isRestricted, startTime, endTime });
+    }
+
+    // ==================== ĐẶT LỊCH HẸN CHUNG CHO TẤT CẢ SINH VIÊN ====================
+    function saveGlobalAppointment() {
+      const text = document.getElementById('global-hen-text').value.trim();
+      if (!text) {
+        return toast('warning', 'Thiếu nội dung hẹn', 'Vui lòng chọn ngày/giờ hoặc nhập nội dung lịch hẹn chung!');
+      }
+      Swal.fire({ title: 'Đang áp dụng lịch hẹn cho tất cả sinh viên...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+      google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+          toast('success', 'Đã áp dụng toàn bộ', res.message);
+          loadAdminData();
+        }
+      }).adminSaveGlobalAppointment(text);
+    }
+
+    function clearGlobalAppointment() {
+      Swal.fire({
+        title: 'Xóa lịch hẹn chung?',
+        text: 'Thao tác này sẽ xóa lịch hẹn trên tất cả hồ sơ chưa bàn giao.',
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonColor: '#dc2626',
+        confirmButtonText: 'Xóa lịch hẹn',
+        cancelButtonText: 'Hủy'
+      }).then(r => {
+        if (r.isConfirmed) {
+          if (fpGlobalFrom) fpGlobalFrom.clear();
+          if (fpGlobalTo) fpGlobalTo.clear();
+          document.getElementById('global-hen-text').value = '';
+          google.script.run.withSuccessHandler(res => {
+            if (res.success) {
+              toast('success', 'Đã xóa lịch hẹn', res.message);
+              loadAdminData();
+            }
+          }).adminSaveGlobalAppointment('');
+        }
+      });
+    }
+
+    // ==================== ĐĂNG NHẬP & GHI NHỚ PHIÊN ====================
+    function submitCredentialLogin(isAuto = false) {
+      const email = document.getElementById('cred-email').value.trim();
+      const pass = document.getElementById('cred-pass').value.trim();
+      const remember = document.getElementById('remember-me-chk').checked;
+
+      if (!email || !pass) return;
+      document.getElementById('login-err').innerText = 'Đang xác thực tài khoản...';
+
+      google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+          if (remember) {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ email, pass, autoLogin: true }));
+          } else {
+            localStorage.removeItem(STORAGE_KEY);
+          }
+          currentAdmin = res;
+          document.getElementById('login-screen').style.display = 'none';
+          document.getElementById('admin-welcome-banner').innerHTML = 
+            `Tài khoản <span class="text-success fw-bolder">${res.quyen}</span> của đồng chí <span class="text-primary fw-bolder">${res.hoTen}</span>`;
+          document.getElementById('logged-email-display').innerText = `${res.email} (${res.quyen})`;
+
+          const isP0 = String(res.quyen || '').trim().toUpperCase() === 'P0';
+          const btnDelAll = document.getElementById('btn-delete-all-p0');
+          const navAdmins = document.getElementById('nav-btn-admins');
+
+          if (isP0) {
+            if (navAdmins) navAdmins.classList.remove('d-none');
+            if (btnDelAll && currentActiveTab !== 'tab-admins') {
+              btnDelAll.classList.remove('d-none');
+            }
+          } else {
+            if (navAdmins) navAdmins.classList.add('d-none');
+            if (btnDelAll) btnDelAll.classList.add('d-none');
+          }
+
+          if (res.adminData) {
+            applyAdminDataToUI(res.adminData);
+          } else {
+            loadAdminData();
+          }
+        } else {
+          document.getElementById('login-err').innerText = res.message;
+          if (isAuto) localStorage.removeItem(STORAGE_KEY);
+        }
+      }).verifyAdminByCredentials(email, pass);
+    }
+
+    function logoutAdmin() {
+      Swal.fire({
+        title: 'Đăng xuất tài khoản?',
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonColor: '#dc2626',
+        confirmButtonText: 'Đăng xuất',
+        cancelButtonText: 'Hủy'
+      }).then(r => {
+        if (r.isConfirmed) {
+          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+          if (saved.email) { saved.autoLogin = false; localStorage.setItem(STORAGE_KEY, JSON.stringify(saved)); }
+          document.getElementById('login-screen').style.display = 'flex';
+        }
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      init24HourPickers();
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+      if (saved.email) document.getElementById('cred-email').value = saved.email;
+      if (saved.pass) document.getElementById('cred-pass').value = saved.pass;
+      if (saved.autoLogin && saved.email && saved.pass) submitCredentialLogin(true);
+    });
+
+    // ==================== ĐIỀU HƯỚNG MENU TRƯỢT ====================
+    function switchSection(sectionId, btnEl) {
+      currentActiveTab = sectionId;
+      document.querySelectorAll('.sidebar-nav-btn').forEach(b => b.classList.remove('active'));
+      if (btnEl) {
+        btnEl.classList.add('active');
+        document.getElementById('current-section-label').innerText = btnEl.innerText.trim();
+      }
+      document.querySelectorAll('.admin-section-pane').forEach(p => p.classList.remove('active'));
+      document.getElementById(sectionId).classList.add('active');
+
+      const isP0 = String(currentAdmin.quyen || '').trim().toUpperCase() === 'P0';
+      const btnDelAll = document.getElementById('btn-delete-all-p0');
+      if (isP0 && btnDelAll) {
+        if (sectionId === 'tab-admins') {
+          btnDelAll.classList.add('d-none');
+        } else {
+          btnDelAll.classList.remove('d-none');
+        }
+      }
+
+      if (sectionId === 'tab-transfer') renderTransferTable();
+      else if (sectionId === 'tab-students-group') renderStudentGroupTable();
+      else if (sectionId === 'tab-solac') renderLostTable();
+      else if (sectionId === 'tab-admins') renderAdminsTable();
+    }
+
+    function confirmDeleteAllCurrentSection() {
+      if (String(currentAdmin.quyen || '').trim().toUpperCase() !== 'P0') {
+        return toast('error', 'Từ chối thao tác', 'Chỉ tài khoản P0 mới có quyền xóa tất cả dữ liệu!');
+      }
+      let sheetName = 'DangKyChuyen';
+      let labelName = 'Danh sách ĐK Chuyển sinh hoạt Đoàn';
+      if (currentActiveTab === 'tab-students-group') {
+        sheetName = 'SinhVien';
+        labelName = 'Danh sách Đoàn viên các Khóa';
+      } else if (currentActiveTab === 'tab-solac') {
+        sheetName = 'SoLac';
+        labelName = 'Danh sách Sổ Lạc';
+      }
+
+      Swal.fire({
+        title: `Xóa tất cả ${labelName}?`,
+        html: `Toàn bộ dữ liệu trong bảng này sẽ bị xóa vĩnh viễn và không thể khôi phục!<br><br>
+               <span class="text-danger small fw-bold">Để tiếp tục, vui lòng nhập mật khẩu của tài khoản <br>${currentAdmin.email}:</span>`,
+        icon: 'warning',
+        input: 'password',
+        inputPlaceholder: 'Nhập mật khẩu tài khoản P0 đang dùng...',
+        inputAttributes: { autocapitalize: 'off', autocorrect: 'off' },
+        showCancelButton: true,
+        confirmButtonColor: '#dc2626',
+        confirmButtonText: '<i class="fas fa-trash-alt me-1"></i> Xác nhận xóa tất cả',
+        cancelButtonText: 'Hủy',
+        preConfirm: (password) => {
+          if (!password || !password.trim()) {
+            Swal.showValidationMessage('Bạn bắt buộc phải nhập mật khẩu tài khoản đang dùng!');
+            return false;
+          }
+          return password.trim();
+        }
+      }).then(r => {
+        if (r.isConfirmed && r.value) {
+          Swal.fire({ title: 'Đang xác thực & xóa dữ liệu...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+          google.script.run.withSuccessHandler(res => {
+            if (res.success) {
+              toast('success', 'Đã xóa sạch', res.message);
+              loadAdminData();
+            } else {
+              toast('error', 'Từ chối thao tác', res.message);
+            }
+          }).adminDeleteAllRows(sheetName, currentAdmin.quyen, currentAdmin.email, r.value);
+        }
+      });
+    }
+
+    // ==================== TẢI & HIỂN THỊ DỮ LIỆU ====================
+    function applyAdminDataToUI(data) {
+      dbCache = data;
+      document.getElementById('st-total-sv').innerText = data.stats.totalStudents || 0;
+      document.getElementById('st-pending-dk').innerText = data.stats.pendingTransfers || 0;
+      document.getElementById('st-soft-copy').innerText = data.stats.softCopies || 0;
+      document.getElementById('st-lost-books').innerText = data.stats.lostBooks || 0;
+
+      renderRegWindowConfig(data.regWindow);
+
+      if (currentActiveTab === 'tab-transfer') renderTransferTable();
+      else if (currentActiveTab === 'tab-students-group') renderStudentGroupTable();
+      else if (currentActiveTab === 'tab-solac') renderLostTable();
+      else if (currentActiveTab === 'tab-admins') renderAdminsTable();
+    }
+
+    function loadAdminData() {
+      google.script.run.withSuccessHandler(applyAdminDataToUI).getAdminAllData();
+    }
+
+    function updateBatchSelectionUI() {
+      const count = selectedTransferCodes.size;
+      const btnBatch = document.getElementById('btn-batch-print');
+      document.getElementById('selected-dk-count').innerText = count;
+      if (count >= 1) {
+        btnBatch.classList.remove('d-none');
+      } else {
+        btnBatch.classList.add('d-none');
+      }
+    }
+
+    function toggleTransferCheckbox(maDon, checked) {
+      if (checked) selectedTransferCodes.add(maDon);
+      else selectedTransferCodes.delete(maDon);
+      updateBatchSelectionUI();
+    }
+
+    function toggleAllTransferCheckboxes(masterChk) {
+      const boxes = document.querySelectorAll('.chk-dk-item');
+      boxes.forEach(cb => {
+        cb.checked = masterChk.checked;
+        if (masterChk.checked) selectedTransferCodes.add(cb.value);
+        else selectedTransferCodes.delete(cb.value);
+      });
+      updateBatchSelectionUI();
+    }
+
+    function renderTransferTable() {
+      const kw = document.getElementById('search-dk').value.toLowerCase();
+      const filtered = dbCache.dangKy.filter(d => 
+        String(d.maDon).toLowerCase().includes(kw) || String(d.mssv).toLowerCase().includes(kw) || String(d.hoTen).toLowerCase().includes(kw)
+      );
+
+      document.getElementById('tbody-transfer').innerHTML = filtered.map(d => {
+        const isDone = d.trangThaiXuLy === 'Đã bàn giao';
+        const isChecked = selectedTransferCodes.has(d.maDon) ? 'checked' : '';
+        const delBtn = currentAdmin.quyen === 'P0' 
+          ? `<button class="btn btn-outline-danger btn-sm py-1 px-2 ms-1" title="Xóa đơn" onclick="deleteRecord('DangKyChuyen','${d.maDon}')"><i class="fas fa-trash"></i></button>` : '';
+        const viewBB = d.linkBienBan 
+          ? `<a href="${d.linkBienBan}" target="_blank" class="btn btn-info text-white btn-sm py-1 px-2 ms-1" title="Xem ảnh biên bản đã ký"><i class="fas fa-eye"></i></a>` : '';
+        const effectiveHen = d.thoiGianHen || (dbCache.regWindow && dbCache.regWindow.globalAppointment) || '';
+        const henHtml = effectiveHen
+          ? `<div class="fw-bold text-primary mb-1" style="font-size: 11.5px;"><i class="fas fa-clock me-1"></i>${effectiveHen}</div>
+             <button class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 11px;" onclick="openAppointmentModal('${d.maDon}','${d.mssv}','${d.hoTen}','${effectiveHen}')">Sửa riêng</button>`
+          : `<button class="btn btn-outline-secondary btn-sm py-1 px-2" onclick="openAppointmentModal('${d.maDon}','${d.mssv}','${d.hoTen}','')"><i class="fas fa-calendar-plus me-1"></i>Hẹn riêng</button>`;
+
+        return `
+          <tr>
+            <td>
+              <input type="checkbox" class="form-check-input chk-dk-item" value="${d.maDon}" ${isChecked} onchange="toggleTransferCheckbox('${d.maDon}', this.checked)">
+            </td>
+            <td class="fw-bold">${d.maDon}</td>
+            <td>${d.thoiGian}</td>
+            <td class="fw-bold text-primary">${d.mssv}</td>
+            <td class="text-start fw-semibold">${d.hoTen}</td>
+            <td>${d.lop} (K${d.khoaHoc})</td>
+            <td>${d.sdt}</td>
+            <td><small>${d.lyDo}</small></td>
+            <td>${henHtml}</td>
+            <td><span class="badge ${isDone ? 'bg-success' : 'bg-warning text-dark'}">${d.trangThaiXuLy}</span></td>
+            <td>
+              <button class="btn btn-outline-dark btn-sm py-1 px-2 fw-semibold" onclick="openPrintModal('${d.maDon}','${d.mssv}','${d.hoTen}','${d.lop}')">
+                <i class="fas fa-file-alt me-1"></i> Xuất Biên bản
+              </button>
+              ${viewBB}
+            </td>
+            <td>
+              <button class="btn btn-primary btn-sm py-1 px-2" title="Chụp ảnh biên bản đã ký" onclick="openCameraModal('DangKyChuyen','${d.maDon}','${d.hoTen}','bienban','${d.maDon}','${d.mssv}')"><i class="fas fa-camera"></i></button>
+              <button class="btn btn-success btn-sm py-1 px-2" title="Xác nhận đã bàn giao" onclick="markTransferDone('${d.maDon}','${d.mssv}')"><i class="fas fa-check"></i></button>
+              ${delBtn}
+            </td>
+          </tr>`;
+      }).join('');
+      updateBatchSelectionUI();
+    }
+
+    // ==================== ĐẶT THỜI GIAN HẸN RIÊNG (TỪ GIỜ ĐẾN GIỜ) ====================
+    function openAppointmentModal(maDon, mssv, hoTen, currentHen) {
+      document.getElementById('hen-madon').value = maDon;
+      document.getElementById('hen-mssv').value = mssv;
+      document.getElementById('hen-sv-info').innerHTML = `Mã đơn: <b class="text-success">${maDon}</b> | Sinh viên: <b>${hoTen}</b> (${mssv})`;
+      if (fpSingleDate) fpSingleDate.clear();
+      if (fpSingleFrom) fpSingleFrom.clear();
+      if (fpSingleTo) fpSingleTo.clear();
+      document.getElementById('hen-text').value = currentHen || '';
+      new bootstrap.Modal(document.getElementById('appointmentModal')).show();
+    }
+
+    function submitAppointment() {
+      const maDon = document.getElementById('hen-madon').value;
+      const mssv = document.getElementById('hen-mssv').value;
+      const thoiGianHen = document.getElementById('hen-text').value.trim();
+      if (!thoiGianHen) return toast('warning', 'Thiếu thông tin', 'Vui lòng chọn hoặc nhập thời gian hẹn lấy sổ!');
+
+      google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+          bootstrap.Modal.getInstance(document.getElementById('appointmentModal')).hide();
+          toast('success', 'Đã lưu lịch hẹn', res.message);
+          loadAdminData();
+        }
+      }).adminSaveTransferAppointment(maDon, thoiGianHen, mssv);
+    }
+
+    function renderStudentGroupTable() {
+      const tbody = document.getElementById('tbody-students');
+      const list = Array.isArray(dbCache.sinhVien) ? dbCache.sinhVien : [];
+      const kw = (document.getElementById('search-sv').value || '').trim().toLowerCase();
+      const khoaFilter = document.getElementById('filter-khoa-select').value;
+
+      tbody.innerHTML = '<tr><td colspan="8" class="text-muted py-3"><i class="fas fa-spinner fa-spin me-1"></i> Đang lọc danh sách...</td></tr>';
+
+      setTimeout(() => {
+        const filtered = [];
+        for (let i = 0; i < list.length; i++) {
+          const sv = list[i];
+          const k = String(sv.khoaHoc || '').trim();
+          if (khoaFilter === '2022' && k !== '2022') continue;
+          if (khoaFilter === 'TRUONG' && !['2023', '2024', '2025'].includes(k)) continue;
+          if (khoaFilter === '2026' && k !== '2026') continue;
+          if (khoaFilter === '2027' && k !== '2027') continue;
+          if (khoaFilter === 'OTHER' && ['2022', '2023', '2024', '2025', '2026', '2027'].includes(k)) continue;
+
+          if (kw) {
+            const m = String(sv.mssv || '').toLowerCase();
+            const h = String(sv.hoTen || '').toLowerCase();
+            const l = String(sv.lop || '').toLowerCase();
+            if (!m.includes(kw) && !h.includes(kw) && !l.includes(kw)) continue;
+          }
+          filtered.push(sv);
+        }
+
+        const displayList = filtered.slice(0, 80);
+        document.getElementById('sv-count-badge').innerText = `Hiển thị: ${displayList.length} / ${filtered.length} SV`;
+
+        if (displayList.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8" class="text-muted py-3">Không có dữ liệu đoàn viên phù hợp.</td></tr>';
+          return;
+        }
+
+        const isP0 = currentAdmin && currentAdmin.quyen === 'P0';
+        const rowsHtml = displayList.map(sv => {
+          const noiLuu = String(sv.noiLuuSo || 'VP Đoàn khoa');
+          const imgSo = sv.linkAnhSo ? `<a href="${sv.linkAnhSo}" target="_blank" class="badge bg-info text-dark text-decoration-none"><i class="fas fa-image me-1"></i>Sổ</a>` : '<span class="text-muted">Chưa ảnh</span>';
+          const imgBB = sv.linkAnhBienBan ? `<a href="${sv.linkAnhBienBan}" target="_blank" class="badge bg-success text-decoration-none ms-1"><i class="fas fa-file-signature me-1"></i>BB</a>` : '';
+          const delBtn = isP0 
+            ? `<button class="btn btn-outline-danger btn-sm py-1 px-2 ms-1" title="Xóa" onclick="deleteRecord('SinhVien','${sv.mssv}')"><i class="fas fa-trash"></i></button>` : '';
+          return `
+            <tr>
+              <td class="fw-bold">${sv.mssv}</td>
+              <td class="text-start fw-semibold">${sv.hoTen}</td>
+              <td>${sv.lop}</td>
+              <td><span class="badge bg-light text-dark border">K${sv.khoaHoc}</span></td>
+              <td><span class="badge ${noiLuu.includes('trường') ? 'bg-warning text-dark' : 'bg-light text-dark border'}">${noiLuu}</span></td>
+              <td><span class="badge bg-secondary">${sv.trangThaiSo || ''}</span></td>
+              <td>${imgSo}${imgBB}</td>
+              <td>
+                <button class="btn btn-primary btn-sm py-1 px-2" title="Chụp ảnh sổ" onclick="openCameraModal('SinhVien','${sv.mssv}','${sv.hoTen}','so','','${sv.mssv}')"><i class="fas fa-camera me-1"></i>Chụp ảnh</button>
+                <button class="btn btn-warning btn-sm py-1 px-2 ms-1" title="Chỉnh sửa thông tin" onclick="openEditStudentModal('${sv.mssv}')"><i class="fas fa-pen"></i></button>
+                ${delBtn}
+              </td>
+            </tr>`;
+        }).join('');
+
+        tbody.innerHTML = rowsHtml;
+      }, 20);
+    }
+
+    function renderLostTable() {
+      document.getElementById('tbody-solac').innerHTML = dbCache.soLac.map(sl => {
+        const imgLink = sl.linkAnhSo ? `<a href="${sl.linkAnhSo}" target="_blank" class="badge bg-info text-dark text-decoration-none">Xem ảnh A4</a>` : '<span class="text-muted">Chưa chụp</span>';
+        const delBtn = currentAdmin.quyen === 'P0' 
+          ? `<button class="btn btn-outline-danger btn-sm py-1 px-2 ms-1" onclick="deleteRecord('SoLac','${sl.maSoLac}')"><i class="fas fa-trash"></i></button>` : '';
+        return `
+          <tr>
+            <td class="fw-bold text-danger">${sl.maSoLac}</td>
+            <td class="text-start fw-bold">${sl.hoTen}</td>
+            <td class="text-start">${sl.moTa}</td>
+            <td>${imgLink}</td>
+            <td><span class="badge bg-warning text-dark">${sl.trangThai}</span></td>
+            <td>
+              <button class="btn btn-danger btn-sm py-1 px-2" onclick="openCameraModal('SoLac','${sl.maSoLac}','${sl.hoTen}','so','','')"><i class="fas fa-camera me-1"></i>Chụp ảnh</button>
+              ${delBtn}
+            </td>
+          </tr>`;
+      }).join('');
+    }
+
+    function renderAdminsTable() {
+      document.getElementById('tbody-admins').innerHTML = dbCache.admins.map(a => {
+        const isSelf = a.email.toLowerCase() === currentAdmin.email.toLowerCase();
+        const editBtn = currentAdmin.quyen === 'P0'
+          ? `<button class="btn btn-outline-primary btn-sm py-1 px-2 me-1" title="Sửa mật khẩu & quyền" onclick="openEditAdminModal('${a.email}')"><i class="fas fa-pen"></i></button>` : '';
+        const delBtn = (!isSelf && currentAdmin.quyen === 'P0')
+          ? `<button class="btn btn-outline-danger btn-sm py-1 px-2" title="Xóa tài khoản" onclick="deleteAdminUser('${a.email}')"><i class="fas fa-trash"></i></button>` : '';
+        return `
+          <tr>
+            <td class="text-start">${a.email}</td>
+            <td class="text-start fw-semibold">${a.hoTen}</td>
+            <td><code>${a.matKhau}</code></td>
+            <td>${a.chucVu}</td>
+            <td><span class="badge ${a.quyen === 'P0' ? 'bg-danger' : 'bg-primary'}">${a.quyen}</span></td>
+            <td>
+              ${editBtn}
+              ${isSelf ? '<span class="badge bg-light text-dark border">Đang dùng</span>' : delBtn}
+            </td>
+          </tr>`;
+      }).join('');
+    }
+
+    // ==================== CHỈNH SỬA ĐOÀN VIÊN & QUẢN TRỊ VIÊN ====================
+    function openEditStudentModal(mssv) {
+      const sv = dbCache.sinhVien.find(x => String(x.mssv).toUpperCase() === String(mssv).toUpperCase());
+      if (!sv) return;
+      document.getElementById('edit-sv-old-mssv').value = sv.mssv;
+      document.getElementById('edit-sv-mssv').value = sv.mssv;
+      document.getElementById('edit-sv-hoten').value = sv.hoTen;
+      document.getElementById('edit-sv-lop').value = sv.lop;
+      document.getElementById('edit-sv-khoa').value = sv.khoaHoc;
+      document.getElementById('edit-sv-noiluu').value = sv.noiLuuSo;
+      document.getElementById('edit-sv-trangthai').value = sv.trangThaiSo;
+      document.getElementById('edit-sv-ghichu').value = sv.ghiChu || '';
+      new bootstrap.Modal(document.getElementById('editStudentModal')).show();
+    }
+
+    function submitEditStudent() {
+      const payload = {
+        oldMssv: document.getElementById('edit-sv-old-mssv').value,
+        mssv: document.getElementById('edit-sv-mssv').value.trim(),
+        hoTen: document.getElementById('edit-sv-hoten').value.trim(),
+        lop: document.getElementById('edit-sv-lop').value.trim(),
+        khoaHoc: document.getElementById('edit-sv-khoa').value,
+        noiLuuSo: document.getElementById('edit-sv-noiluu').value,
+        trangThaiSo: document.getElementById('edit-sv-trangthai').value.trim(),
+        ghiChu: document.getElementById('edit-sv-ghichu').value.trim()
+      };
+      if (!payload.mssv || !payload.hoTen) return toast('warning', 'Thiếu thông tin', 'MSSV và Họ tên không được để trống!');
+      google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+          bootstrap.Modal.getInstance(document.getElementById('editStudentModal')).hide();
+          toast('success', 'Đã cập nhật', res.message);
+          loadAdminData();
+        } else toast('error', 'Lỗi', res.message);
+      }).adminUpdateStudent(payload);
+    }
+
+    function openEditAdminModal(email) {
+      const adm = dbCache.admins.find(x => x.email.toLowerCase() === email.toLowerCase());
+      if (!adm) return;
+      document.getElementById('edit-adm-email').value = adm.email;
+      document.getElementById('edit-adm-hoten').value = adm.hoTen;
+      document.getElementById('edit-adm-pass').value = adm.matKhau;
+      document.getElementById('edit-adm-chucvu').value = adm.chucVu;
+      document.getElementById('edit-adm-quyen').value = adm.quyen;
+      new bootstrap.Modal(document.getElementById('editAdminModal')).show();
+    }
+
+    function submitEditAdmin() {
+      const payload = {
+        email: document.getElementById('edit-adm-email').value.trim(),
+        hoTen: document.getElementById('edit-adm-hoten').value.trim(),
+        matKhau: document.getElementById('edit-adm-pass').value.trim(),
+        chucVu: document.getElementById('edit-adm-chucvu').value.trim(),
+        quyen: document.getElementById('edit-adm-quyen').value
+      };
+      google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+          bootstrap.Modal.getInstance(document.getElementById('editAdminModal')).hide();
+          toast('success', 'Thành công', res.message);
+          loadAdminData();
+        } else toast('error', 'Lỗi', res.message);
+      }).adminSaveAdministrator(payload, currentAdmin.quyen);
+    }
+
+    // ==================== CHỤP ẢNH & XOAY DỌC KHỔ A4 ====================
+    function openCameraModal(sheet, id, name, defaultType, maDon = '', mssv = '') {
+      photoTarget = { sheet, id, name, maDon, mssv };
+      finalBase64Portrait = '';
+      document.getElementById('camStudentInfo').innerText = `Đối tượng: ${name} (${id})`;
+      document.getElementById('camImageType').value = defaultType || 'so';
+      document.getElementById('camTypeWrapper').style.display = (sheet === 'SoLac') ? 'none' : 'block';
+      document.getElementById('a4PreviewContainer').innerHTML = '<span class="text-muted small p-3">Chưa có ảnh chụp.<br>Bấm nút phía trên để chụp hoặc chọn ảnh.</span>';
+      document.getElementById('btnSavePhoto').disabled = true;
+      new bootstrap.Modal(document.getElementById('cameraModal')).show();
+    }
+
+    function handleFileUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => enforcePortraitA4(ev.target.result);
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    }
+
+    function enforcePortraitA4(dataUrl) {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (img.width > img.height) {
+          canvas.width = img.height;
+          canvas.height = img.width;
+          ctx.translate(canvas.width / 2, canvas.height / 2);
+          ctx.rotate(90 * Math.PI / 180);
+          ctx.drawImage(img, -img.width / 2, -img.height / 2);
+        } else {
+          canvas.width = img.width;
+          canvas.height = img.height;
+          ctx.drawImage(img, 0, 0);
+        }
+        finalBase64Portrait = canvas.toDataURL('image/jpeg', 0.85);
+        document.getElementById('a4PreviewContainer').innerHTML = `<img src="${finalBase64Portrait}" alt="A4 Preview">`;
+        document.getElementById('btnSavePhoto').disabled = false;
+      };
+      img.src = dataUrl;
+    }
+
+    function uploadCapturedPhoto() {
+      Swal.fire({ title: 'Đang lưu ảnh A4 lên Google Drive...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+      google.script.run.withSuccessHandler(res => {
+        bootstrap.Modal.getInstance(document.getElementById('cameraModal')).hide();
+        toast('success', 'Lưu thành công!', res.message);
+        loadAdminData();
+      }).uploadBookImage({
+        targetSheet: photoTarget.sheet,
+        idValue: photoTarget.id,
+        maDon: photoTarget.maDon,
+        mssv: photoTarget.mssv,
+        imageType: document.getElementById('camImageType').value,
+        base64Data: finalBase64Portrait
+      });
+    }
+
+    // ==================== BIÊN BẢN (CÁ NHÂN & DANH SÁCH NHIỀU NGƯỜI) ====================
+    function setupCommonPrintHeader(codeLabel) {
+      const now = new Date();
+      const end = new Date(now.getTime() + 10 * 60000);
+
+      const ngay = String(now.getDate()).padStart(2, '0');
+      const thang = String(now.getMonth() + 1).padStart(2, '0');
+      const nam = now.getFullYear();
+
+      const gioStart = String(now.getHours()).padStart(2, '0');
+      const phutStart = String(now.getMinutes()).padStart(2, '0');
+
+      const gioEnd = String(end.getHours()).padStart(2, '0');
+      const phutEnd = String(end.getMinutes()).padStart(2, '0');
+
+      document.getElementById('bbWatermarkCode').innerText = codeLabel;
+      document.getElementById('bbNgayThang').innerText = `TP. Hồ Chí Minh, ngày ${ngay} tháng ${thang} năm ${nam}`;
+      document.getElementById('bbMoDau').innerText = `Hôm nay, vào lúc ${gioStart} giờ ${phutStart} phút, ngày ${ngay} tháng ${thang} năm ${nam}, tại Văn phòng Đoàn khoa, chúng tôi tiến hành lập biên bản bàn giao Sổ đoàn viên phục vụ công tác chuyển sinh hoạt Đoàn, cụ thể như sau:`;
+      document.getElementById('bbKetThuc').innerText = `Biên bản kết thúc vào lúc ${gioEnd} giờ ${phutEnd} phút cùng ngày./.`;
+
+      document.getElementById('bbChucVuKy').innerHTML = '&nbsp;';
+      document.getElementById('bbNguoiKy').innerText = '';
+    }
+
+    function openPrintModal(maDon, mssv, hoTen, lop) {
+      currentPrintMode = 'single';
+      currentBatchList = [];
+      setupCommonPrintHeader(maDon || 'DK00001');
+
+      document.getElementById('bbStudentSectionBody').innerHTML = `
+        <p style="text-indent: 1.0cm; text-align: justify; margin: 3pt 0;">
+          - Họ và tên: <strong id="bbHoTen">${hoTen}</strong>.
+        </p>
+        <p style="text-indent: 1.0cm; text-align: justify; margin: 3pt 0;">
+          - Mã số sinh viên: <strong id="bbMssv">${mssv}</strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Chi đoàn: <strong id="bbLop">${lop}</strong>.
+        </p>
+      `;
+
+      document.getElementById('bbNoiDungIntro').innerText = 'Đoàn khoa Quản lý đất đai và Bất động sản tiến hành bàn giao cho đoàn viên:';
+      document.getElementById('bbSoLuongText').innerText = '- Số lượng: 01 (một) quyển.';
+      document.getElementById('bbXacNhan1').innerText = 'Đoàn viên xác nhận đã nhận đủ 01 (một) quyển Sổ đoàn viên từ Đoàn khoa Quản lý đất đai và Bất động sản.';
+      document.getElementById('bbXacNhan2').innerText = 'Đoàn viên có trách nhiệm bảo quản Sổ đoàn viên và chủ động liên hệ với tổ chức Đoàn nơi chuyển đến để tiếp tục thực hiện các thủ tục chuyển sinh hoạt Đoàn theo quy định.';
+
+      document.getElementById('bbRightSignCell').style.display = 'table-cell';
+      document.getElementById('bbLeftSignCell').style.width = '50%';
+      document.getElementById('bbSvKy').innerText = hoTen;
+
+      new bootstrap.Modal(document.getElementById('printModal')).show();
+    }
+
+    function openBatchPrintModal() {
+      const list = dbCache.dangKy.filter(d => selectedTransferCodes.has(d.maDon));
+      if (list.length === 0) return;
+      if (list.length === 1) {
+        const d = list[0];
+        return openPrintModal(d.maDon, d.mssv, d.hoTen, d.lop);
+      }
+
+      currentPrintMode = 'batch';
+      currentBatchList = list;
+      const codeLabel = `${list[list.length - 1].maDon} - ${list[0].maDon} (${list.length} ĐV)`;
+      setupCommonPrintHeader(codeLabel);
+
+      const tableRows = list.map((d, idx) => `
+        <tr>
+          <td style="text-align: center;">${idx + 1}</td>
+          <td style="text-align: left; font-weight: bold;">${d.hoTen}</td>
+          <td style="text-align: center;">${d.mssv}</td>
+          <td style="text-align: center;">${d.lop}</td>
+          <td style="text-align: center; height: 24pt;"></td>
+        </tr>
+      `).join('');
+
+      document.getElementById('bbStudentSectionBody').innerHTML = `
+        <p style="text-indent: 1.0cm; text-align: justify; margin: 2pt 0 4pt 0;">
+          Danh sách các đoàn viên nhận Sổ đoàn viên (gồm <strong>${String(list.length).padStart(2, '0')}</strong> đoàn viên):
+        </p>
+        <table class="bb-batch-table">
+          <thead>
+            <tr>
+              <th style="width: 8%;">STT</th>
+              <th style="width: 34%;">Họ và tên</th>
+              <th style="width: 20%;">MSSV</th>
+              <th style="width: 18%;">Chi đoàn</th>
+              <th style="width: 20%;">Ký nhận</th>
+            </tr>
+          </thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+      `;
+
+      const countStr = String(list.length).padStart(2, '0');
+      document.getElementById('bbNoiDungIntro').innerText = 'Đoàn khoa Quản lý đất đai và Bất động sản tiến hành bàn giao cho các đoàn viên có tên tại Mục I:';
+      document.getElementById('bbSoLuongText').innerText = `- Số lượng: ${countStr} quyển (mỗi đoàn viên 01 quyển).`;
+      document.getElementById('bbXacNhan1').innerText = 'Các đoàn viên có tên trong danh sách xác nhận đã nhận đủ Sổ đoàn viên từ Đoàn khoa Quản lý đất đai và Bất động sản.';
+      document.getElementById('bbXacNhan2').innerText = 'Các đoàn viên có trách nhiệm bảo quản Sổ đoàn viên và chủ động liên hệ với tổ chức Đoàn nơi chuyển đến để tiếp tục thực hiện các thủ tục chuyển sinh hoạt Đoàn theo quy định.';
+
+      document.getElementById('bbRightSignCell').style.display = 'none';
+      document.getElementById('bbLeftSignCell').style.width = '100%';
+      document.getElementById('bbSvKy').innerText = '';
+
+      new bootstrap.Modal(document.getElementById('printModal')).show();
+    }
+
+    function selectSignerDialog(callback) {
+      Swal.fire({
+        title: 'Chọn cán bộ ký Biên bản',
+        input: 'select',
+        inputOptions: {
+          'BÍ THƯ|Lê Hoàng Thành': 'BÍ THƯ - Lê Hoàng Thành',
+          'PHÓ BÍ THƯ|Huỳnh Quốc Việt': 'PHÓ BÍ THƯ - Huỳnh Quốc Việt',
+          'PHÓ BÍ THƯ|Nguyễn Trường Giang': 'PHÓ BÍ THƯ - Nguyễn Trường Giang'
+        },
+        inputPlaceholder: '-- Chọn người ký xác nhận --',
+        showCancelButton: true,
+        confirmButtonColor: '#0f5132',
+        confirmButtonText: 'Xác nhận',
+        cancelButtonText: 'Hủy',
+        inputValidator: (value) => {
+          if (!value) return 'Vui lòng chọn cán bộ ký biên bản!';
+        }
+      }).then((result) => {
+        if (result.isConfirmed && result.value) {
+          const [chucVu, hoTen] = result.value.split('|');
+          document.getElementById('bbChucVuKy').innerText = chucVu;
+          document.getElementById('bbNguoiKy').innerText = hoTen;
+          if (typeof callback === 'function') callback(chucVu, hoTen);
+        }
+      });
+    }
+
+    function promptSignerAndPrint() {
+      selectSignerDialog(() => {
+        setTimeout(() => { window.print(); }, 250);
+      });
+    }
+
+    function promptSignerAndExportWord() {
+      selectSignerDialog((chucVu, nguoiKy) => {
+        const maDon = document.getElementById('bbWatermarkCode').innerText;
+        const ngayThang = document.getElementById('bbNgayThang').innerText;
+        const moDau = document.getElementById('bbMoDau').innerText;
+        const ketThuc = document.getElementById('bbKetThuc').innerText;
+        const noiDungIntro = document.getElementById('bbNoiDungIntro').innerText;
+        const soLuongText = document.getElementById('bbSoLuongText').innerText;
+        const xacNhan1 = document.getElementById('bbXacNhan1').innerText;
+        const xacNhan2 = document.getElementById('bbXacNhan2').innerText;
+
+        let studentWordSection = '';
+        let signatureWordSection = '';
+        let fileSuffix = '';
+
+        if (currentPrintMode === 'batch' && currentBatchList.length > 1) {
+          fileSuffix = `DanhSach_${currentBatchList.length}_SV`;
+          const rowsWord = currentBatchList.map((d, idx) => `
+            <tr>
+              <td style="border: 1pt solid #000; padding: 4pt; text-align: center;">${idx + 1}</td>
+              <td style="border: 1pt solid #000; padding: 4pt; font-weight: bold;">${d.hoTen}</td>
+              <td style="border: 1pt solid #000; padding: 4pt; text-align: center;">${d.mssv}</td>
+              <td style="border: 1pt solid #000; padding: 4pt; text-align: center;">${d.lop}</td>
+              <td style="border: 1pt solid #000; padding: 4pt; height: 22pt;"></td>
+            </tr>
+          `).join('');
+
+          studentWordSection = `
+            <p class="body-para">Danh sách các đoàn viên nhận Sổ đoàn viên (gồm <b>${String(currentBatchList.length).padStart(2, '0')}</b> đoàn viên):</p>
+            <table style="width: 100%; border-collapse: collapse; margin: 6pt 0; font-size: 12.5pt;">
+              <thead>
+                <tr>
+                  <th style="border: 1pt solid #000; padding: 4pt; width: 8%; text-align: center;">STT</th>
+                  <th style="border: 1pt solid #000; padding: 4pt; width: 34%; text-align: center;">Họ và tên</th>
+                  <th style="border: 1pt solid #000; padding: 4pt; width: 20%; text-align: center;">MSSV</th>
+                  <th style="border: 1pt solid #000; padding: 4pt; width: 18%; text-align: center;">Chi đoàn</th>
+                  <th style="border: 1pt solid #000; padding: 4pt; width: 20%; text-align: center;">Ký nhận</th>
+                </tr>
+              </thead>
+              <tbody>${rowsWord}</tbody>
+            </table>
+          `;
+
+          signatureWordSection = `
+            <table class="header-table" style="margin-top: 16pt;">
+              <tr>
+                <td style="width: 100%; text-align: center; font-size: 13pt; line-height: 1.2;">
+                  <div style="font-weight: bold;">TM. BAN CHẤP HÀNH ĐOÀN KHOA</div>
+                  <div style="font-weight: normal;">${chucVu}</div>
+                  <div style="height: 50pt;">&nbsp;</div>
+                  <div style="font-weight: bold;">${nguoiKy}</div>
+                </td>
+              </tr>
+            </table>
+          `;
+        } else {
+          const hoTen = document.getElementById('bbHoTen').innerText;
+          const mssv = document.getElementById('bbMssv').innerText;
+          const lop = document.getElementById('bbLop').innerText;
+          fileSuffix = `${maDon}_${mssv}`;
+
+          studentWordSection = `
+            <p class="body-para">- Họ và tên: <b>${hoTen}</b>.</p>
+            <p class="body-para">- Mã số sinh viên: <b>${mssv}</b> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Chi đoàn: <b>${lop}</b>.</p>
+          `;
+
+          signatureWordSection = `
+            <table class="header-table" style="margin-top: 16pt;">
+              <tr>
+                <td style="width: 50%; text-align: center; font-size: 13pt; line-height: 1.2;">
+                  <div style="font-weight: bold;">TM. BAN CHẤP HÀNH ĐOÀN KHOA</div>
+                  <div style="font-weight: normal;">${chucVu}</div>
+                  <div style="height: 50pt;">&nbsp;</div>
+                  <div style="font-weight: bold;">${nguoiKy}</div>
+                </td>
+                <td style="width: 50%; text-align: center; font-size: 13pt; line-height: 1.2;">
+                  <div style="font-weight: bold;">ĐOÀN VIÊN NHẬN SỔ</div>
+                  <div style="font-weight: normal;">&nbsp;</div>
+                  <div style="height: 50pt;">&nbsp;</div>
+                  <div style="font-weight: bold;">${hoTen}</div>
+                </td>
+              </tr>
+            </table>
+          `;
+        }
+
+        const wordHtml = `
+          <html xmlns:o='urn:schemas-microsoft-com:office:office'
+                xmlns:w='urn:schemas-microsoft-com:office:word'
+                xmlns='http://www.w3.org/TR/REC-html40'>
+          <head>
+            <meta charset="utf-8">
+            <title>Biên bản bàn giao Sổ đoàn viên - ${fileSuffix}</title>
+            <!--[if gte mso 9]>
+            <xml>
+              <w:WordDocument>
+                <w:View>Print</w:View>
+                <w:Zoom>100</w:Zoom>
+                <w:DoNotOptimizeForBrowser/>
+              </w:WordDocument>
+            </xml>
+            <![endif]-->
+            <style>
+              @page Section1 {
+                size: 21cm 29.7cm;
+                margin: 1.8cm 1.5cm 1.8cm 2.8cm;
+                mso-header-margin: 1.0cm;
+                mso-footer-margin: 1.0cm;
+              }
+              div.Section1 { page: Section1; }
+              body {
+                font-family: "Times New Roman", Times, serif;
+                font-size: 13pt;
+                line-height: 1.3;
+                color: #000000;
+                margin: 0;
+                padding: 0;
+              }
+              table {
+                border-collapse: collapse;
+                width: 100%;
+                mso-table-lspace: 0pt;
+                mso-table-rspace: 0pt;
+              }
+              .header-table td {
+                border: none;
+                vertical-align: top;
+                padding: 0;
+              }
+              p.body-para {
+                font-family: "Times New Roman", Times, serif;
+                font-size: 14pt;
+                text-indent: 1.0cm;
+                text-align: justify;
+                margin-top: 3pt;
+                margin-bottom: 3pt;
+                line-height: 1.3;
+              }
+              p.section-heading {
+                font-family: "Times New Roman", Times, serif;
+                font-size: 14pt;
+                font-weight: bold;
+                text-align: left;
+                text-indent: 1.0cm;
+                margin-top: 8pt;
+                margin-bottom: 3pt;
+              }
+            </style>
+          </head>
+          <body>
+            <div class="Section1">
+              <table style="width: auto; border-collapse: collapse; margin-bottom: 4pt;">
+                <tr>
+                  <td style="border: 0.8pt solid #cccccc; border-radius: 4pt; padding: 1.5pt 8pt; font-size: 9.5pt; color: #a6a6a6; font-family: 'Times New Roman', serif;">
+                    ${maDon}
+                  </td>
+                </tr>
+              </table>
+              <table class="header-table">
+                <tr>
+                  <td style="width: 48%; text-align: center; font-size: 14pt; line-height: 1.15;">
+                    <div>ĐOÀN TRƯỜNG ĐH NÔNG LÂM</div>
+                    <div>THÀNH PHỐ HỒ CHÍ MINH</div>
+                    <div style="font-weight: bold;">ĐOÀN KHOA QUẢN LÝ ĐẤT ĐAI</div>
+                    <div style="font-weight: bold;">VÀ BẤT ĐỘNG SẢN</div>
+                    <div style="margin-top: 2pt; margin-bottom: 2pt; letter-spacing: 1pt;">***</div>
+                    <div style="font-size: 14pt;">Số:...-BB/ĐTN-QLDD&amp;BDS</div>
+                  </td>
+                  <td style="width: 52%; text-align: right; line-height: 1.15;">
+                    <div style="font-size: 15pt; font-weight: bold;">
+                      <u>ĐOÀN TNCS HỒ CHÍ MINH</u>
+                    </div>
+                    <div style="margin-top: 38pt; font-size: 13pt; font-style: italic; text-align: right;">
+                      ${ngayThang}
+                    </div>
+                  </td>
+                </tr>
+              </table>
+
+              <div style="text-align: center; margin-top: 14pt; margin-bottom: 10pt;">
+                <div style="font-size: 16pt; font-weight: bold; letter-spacing: 0.5pt;">BIÊN BẢN</div>
+                <div style="font-size: 14pt; font-weight: bold; margin-top: 2pt;">
+                  Về việc bàn giao Sổ đoàn viên phục vụ công tác chuyển sinh hoạt Đoàn
+                </div>
+              </div>
+
+              <p class="body-para">${moDau}</p>
+
+              <p class="section-heading">I. THÔNG TIN ĐOÀN VIÊN</p>
+              ${studentWordSection}
+
+              <p class="section-heading">II. NỘI DUNG BÀN GIAO</p>
+              <p class="body-para">${noiDungIntro}</p>
+              <p class="body-para">- Tên tài liệu: Sổ đoàn viên.</p>
+              <p class="body-para">${soLuongText}</p>
+              <p class="body-para">- Tình trạng sổ: Nguyên vẹn, đầy đủ thông tin và dấu xác nhận.</p>
+              <p class="body-para">- Mục đích bàn giao: Phục vụ việc thực hiện thủ tục chuyển sinh hoạt Đoàn theo quy định.</p>
+
+              <p class="section-heading">III. XÁC NHẬN</p>
+              <p class="body-para">${xacNhan1}</p>
+              <p class="body-para">${xacNhan2}</p>
+              <p class="body-para">Biên bản được lập thành 02 bản, mỗi bên giữ 01 bản để làm căn cứ đối chiếu và lưu trữ.</p>
+              <p class="body-para">${ketThuc}</p>
+
+              ${signatureWordSection}
+            </div>
+          </body>
+          </html>
+        `;
+
+        const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `BienBan_SoDoan_${fileSuffix}.doc`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      });
+    }
+
+    // ==================== EXCEL & THAO TÁC CRUD ====================
+    function markTransferDone(maDon, mssv) {
+      google.script.run.withSuccessHandler(res => {
+        toast('success', 'Đã cập nhật', res.message);
+        loadAdminData();
+      }).adminUpdateTransferStatus(maDon, 'Đã bàn giao', mssv);
+    }
+
+    function addStudent() {
+      const sv = {
+        mssv: document.getElementById('sv-mssv').value.trim(),
+        hoTen: document.getElementById('sv-name').value.trim(),
+        lop: document.getElementById('sv-class').value.trim(),
+        khoaHoc: document.getElementById('sv-khoa').value
+      };
+      if (!sv.mssv || !sv.hoTen) return toast('warning', 'Thiếu thông tin', 'Vui lòng nhập MSSV và Họ tên!');
+      google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+          toast('success', 'Thành công', res.message);
+          document.getElementById('sv-mssv').value = '';
+          document.getElementById('sv-name').value = '';
+          loadAdminData();
+        } else toast('error', 'Lỗi', res.message);
+      }).adminAddStudent(sv);
+    }
+
+    function downloadSampleExcel() {
+      const ws = XLSX.utils.json_to_sheet([
+        { MSSV: "22124001", HoTen: "Nguyễn Văn An", Lop: "DH22QL", KhoaHoc: "2022" },
+        { MSSV: "26124089", HoTen: "Lê Hoàng Nam", Lop: "DH26BD", KhoaHoc: "2026" }
+      ]);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "DanhSachDoanVien");
+      XLSX.writeFile(wb, "Mau_Danh_Sach_So_Doan.xlsx");
+    }
+
+    function handleExcelUpload() {
+      const input = document.getElementById('excel-file-input');
+      if (!input.files.length) return toast('warning', 'Chưa chọn file', 'Vui lòng chọn file Excel (.xlsx, .xls, .csv)!');
+      const reader = new FileReader();
+      reader.onload = e => {
+        const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+        const list = rows.map(r => ({
+          mssv: r.MSSV || Object.values(r)[0],
+          hoTen: r.HoTen || Object.values(r)[1],
+          lop: r.Lop || Object.values(r)[2],
+          khoaHoc: r.KhoaHoc || Object.values(r)[3] || ''
+        }));
+        google.script.run.withSuccessHandler(res => {
+          input.value = '';
+          toast('success', 'Import hoàn tất', res.message);
+          loadAdminData();
+        }).adminImportStudentsBulk(list);
+      };
+      reader.readAsArrayBuffer(input.files[0]);
+    }
+
+    function downloadSampleLostExcel() {
+      const ws = XLSX.utils.json_to_sheet([
+        { HoTen: "Trần Văn Bình", MoTa: "Sinh ngày 10/08/2004, quê Long An, vào Đoàn năm 2020" },
+        { HoTen: "Phạm Thị Cúc", MoTa: "Bìa sổ ghi lớp cũ 12A3 THPT Nguyễn Du" }
+      ]);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "DanhSachSoLac");
+      XLSX.writeFile(wb, "Mau_Danh_Sach_So_Lac.xlsx");
+    }
+
+    function handleLostExcelUpload() {
+      const input = document.getElementById('lost-excel-input');
+      if (!input.files.length) return toast('warning', 'Chưa chọn file', 'Vui lòng chọn file Excel danh sách Sổ lạc!');
+      const reader = new FileReader();
+      reader.onload = e => {
+        const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+        const list = rows.map(r => ({
+          hoTen: r.HoTen || Object.values(r)[0],
+          moTa: r.MoTa || Object.values(r)[1] || ''
+        }));
+        google.script.run.withSuccessHandler(res => {
+          input.value = '';
+          toast('success', 'Import Sổ Lạc hoàn tất', res.message);
+          loadAdminData();
+        }).adminImportLostBooksBulk(list);
+      };
+      reader.readAsArrayBuffer(input.files[0]);
+    }
+
+    function addLostBook() {
+      const hoTen = document.getElementById('lost-hoten').value.trim();
+      const moTa = document.getElementById('lost-mota').value.trim();
+      if (!hoTen) return toast('warning', 'Thiếu thông tin', 'Vui lòng nhập Họ tên trên sổ!');
+      google.script.run.withSuccessHandler(res => {
+        document.getElementById('lost-hoten').value = '';
+        document.getElementById('lost-mota').value = '';
+        toast('success', 'Đã lưu', res.message);
+        loadAdminData();
+      }).adminAddLostBook({ hoTen, moTa });
+    }
+
+    function autoFillAdminStudentEmail(mssvVal) {
+      const cleanMssv = String(mssvVal || '').trim().toLowerCase();
+      const emailInput = document.getElementById('adm-email');
+      if (cleanMssv) {
+        emailInput.value = cleanMssv.includes('@') ? cleanMssv : (cleanMssv + '@st.hcmuaf.edu.vn');
+      } else {
+        emailInput.value = '';
+      }
+    }
+
+    function saveAdminUser() {
+      google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+          toast('success', 'Thành công', res.message);
+          if (document.getElementById('adm-quick-mssv')) document.getElementById('adm-quick-mssv').value = '';
+          document.getElementById('adm-email').value = '';
+          document.getElementById('adm-name').value = '';
+          document.getElementById('adm-pass').value = '';
+          document.getElementById('adm-role-title').value = '';
+          loadAdminData();
+        } else toast('error', 'Lỗi', res.message);
+      }).adminSaveAdministrator({
+        email: document.getElementById('adm-email').value,
+        hoTen: document.getElementById('adm-name').value,
+        matKhau: document.getElementById('adm-pass').value,
+        chucVu: document.getElementById('adm-role-title').value,
+        quyen: document.getElementById('adm-quyen').value
+      }, currentAdmin.quyen);
+    }
+
+    function deleteAdminUser(email) {
+      Swal.fire({ title: `Thu hồi quyền ${email}?`, icon: 'warning', showCancelButton: true, confirmButtonColor: '#dc2626', confirmButtonText: 'Xóa' }).then(r => {
+        if (r.isConfirmed) {
+          google.script.run.withSuccessHandler(res => {
+            if (res.success) { toast('success', 'Đã xóa', res.message); loadAdminData(); }
+            else toast('error', 'Lỗi', res.message);
+          }).adminDeleteAdministrator(email, currentAdmin.quyen, currentAdmin.email);
+        }
+      });
+    }
+
+    function deleteRecord(sheetName, idValue) {
+      Swal.fire({ title: `Xóa bản ghi ${idValue}?`, icon: 'warning', showCancelButton: true, confirmButtonColor: '#dc2626', confirmButtonText: 'Xóa' }).then(r => {
+        if (r.isConfirmed) {
+          selectedTransferCodes.delete(idValue);
+          google.script.run.withSuccessHandler(res => {
+            if (res.success) { toast('success', 'Đã xóa', res.message); loadAdminData(); }
+            else toast('error', 'Từ chối', res.message);
+          }).adminDeleteRow(sheetName, idValue, currentAdmin.quyen);
+        }
+      });
+    }
+  </script>
+</body>
+</html>
