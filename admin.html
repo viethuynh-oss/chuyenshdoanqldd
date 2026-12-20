@@ -1,41 +1,8 @@
 <!DOCTYPE html>
 <html lang="vi">
-<script>
-  const GAS_API_URL = "https://script.google.com/macros/s/AKfycbzAmI9OxH-GU7EU1YqjYR8bYD1qdolka2V0_HPUK32Hf1Y-42_8PFqw7YT47niqLVik/exec";
-
-  // Tự động chuyển các lệnh google.script.run thành fetch POST tới Google Apps Script
-  window.google = window.google || {};
-  window.google.script = {
-    run: new Proxy({}, {
-      get: (_, prop) => {
-        if (prop === 'withSuccessHandler') {
-          return (cb) => new Proxy({}, {
-            get: (_, fnName) => (...args) => {
-              if (fnName === 'getWebAppUrl') {
-                if (typeof cb === 'function') cb(window.location.origin);
-                return;
-              }
-              fetch(GAS_API_URL, {
-                method: 'POST',
-                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ action: fnName, args })
-              })
-                .then(r => r.json())
-                .then(data => { if (typeof cb === 'function') cb(data); })
-                .catch(err => {
-                  console.error('Lỗi gọi API ' + fnName + ':', err);
-                  if (typeof cb === 'function') cb({ success: false, message: 'Lỗi kết nối máy chủ API!' });
-                });
-            }
-          });
-        }
-        return () => {};
-      }
-    })
-  };
-</script>
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Trang Quản Trị - Hệ Thống Sổ Đoàn Khoa QLĐĐ & BĐS</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -1011,16 +978,26 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
   <script>
+    const API_URL = "https://script.google.com/macros/s/AKfycbzAmI9OxH-GU7EU1YqjYR8bYD1qdolka2V0_HPUK32Hf1Y-42_8PFqw7YT47niqLVik/exec";
     const STORAGE_KEY = 'QLDD_SODOAN_ADMIN_V1';
     let dbCache = { sinhVien: [], dangKy: [], soLac: [], admins: [], regWindow: {}, stats: {} };
     let currentAdmin = { email: '', hoTen: '', quyen: 'P1' };
     let currentActiveTab = 'tab-transfer';
     let photoTarget = { sheet: '', id: '', name: '', maDon: '', mssv: '' };
     let finalBase64Portrait = '';
-    let webAppBaseUrl = '';
     let selectedTransferCodes = new Set();
     let currentPrintMode = 'single';
     let currentBatchList = [];
+
+    async function callApi(action, args = []) {
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, args })
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    }
 
     // Các bộ chọn ngày giờ chuẩn 24 giờ (Flatpickr)
     let fpStart = null;
@@ -1084,11 +1061,9 @@
       fpStart = flatpickr("#cfg-reg-start", commonOpts);
       fpEnd = flatpickr("#cfg-reg-end", commonOpts);
 
-      // Lịch hẹn chung (đồng bộ 2 ô y hệt ở trên)
       fpGlobalFrom = flatpickr("#global-hen-from", { ...commonOpts, onChange: updateGlobalHenPreview });
       fpGlobalTo   = flatpickr("#global-hen-to",   { ...commonOpts, onChange: updateGlobalHenPreview });
 
-      // Lịch hẹn riêng
       const dateOnlyOpts = { dateFormat: "d/m/Y", locale: "vn" };
       const timeOnlyOpts = { enableTime: true, noCalendar: true, dateFormat: "H:i", time_24hr: true, locale: "vn" };
       fpSingleDate = flatpickr("#hen-single-date", { ...dateOnlyOpts, onChange: updateSingleHenPreview });
@@ -1097,8 +1072,9 @@
     }
 
     function goToStudentPage() {
-  window.open('index.html', '_blank');
-} 
+      window.open('index.html', '_blank');
+    }
+
     function toast(icon, title, text = '') {
       Swal.fire({ icon, title, text, confirmButtonColor: '#0f5132', confirmButtonText: 'Đóng' });
     }
@@ -1158,14 +1134,16 @@
         return toast('warning', 'Thiếu thời gian', 'Vui lòng chọn ít nhất Thời gian mở hoặc Thời gian đóng đăng ký!');
       }
 
-      google.script.run.withSuccessHandler(res => {
-        if (res.success) {
-          renderRegWindowConfig(res.config);
-          toast('success', 'Đã lưu cấu hình', res.message);
-        } else {
-          toast('error', 'Không hợp lệ', res.message);
-        }
-      }).adminSaveRegistrationWindow({ isRestricted, startTime, endTime });
+      callApi('adminSaveRegistrationWindow', [{ isRestricted, startTime, endTime }])
+        .then(res => {
+          if (res.success) {
+            renderRegWindowConfig(res.config);
+            toast('success', 'Đã lưu cấu hình', res.message);
+          } else {
+            toast('error', 'Không hợp lệ', res.message);
+          }
+        })
+        .catch(err => toast('error', 'Lỗi kết nối', err.message));
     }
 
     // ==================== ĐẶT LỊCH HẸN CHUNG CHO TẤT CẢ SINH VIÊN ====================
@@ -1175,12 +1153,14 @@
         return toast('warning', 'Thiếu nội dung hẹn', 'Vui lòng chọn ngày/giờ hoặc nhập nội dung lịch hẹn chung!');
       }
       Swal.fire({ title: 'Đang áp dụng lịch hẹn cho tất cả sinh viên...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-      google.script.run.withSuccessHandler(res => {
-        if (res.success) {
-          toast('success', 'Đã áp dụng toàn bộ', res.message);
-          loadAdminData();
-        }
-      }).adminSaveGlobalAppointment(text);
+      callApi('adminSaveGlobalAppointment', [text])
+        .then(res => {
+          if (res.success) {
+            toast('success', 'Đã áp dụng toàn bộ', res.message);
+            loadAdminData();
+          }
+        })
+        .catch(err => toast('error', 'Lỗi kết nối', err.message));
     }
 
     function clearGlobalAppointment() {
@@ -1197,12 +1177,14 @@
           if (fpGlobalFrom) fpGlobalFrom.clear();
           if (fpGlobalTo) fpGlobalTo.clear();
           document.getElementById('global-hen-text').value = '';
-          google.script.run.withSuccessHandler(res => {
-            if (res.success) {
-              toast('success', 'Đã xóa lịch hẹn', res.message);
-              loadAdminData();
-            }
-          }).adminSaveGlobalAppointment('');
+          callApi('adminSaveGlobalAppointment', [''])
+            .then(res => {
+              if (res.success) {
+                toast('success', 'Đã xóa lịch hẹn', res.message);
+                loadAdminData();
+              }
+            })
+            .catch(err => toast('error', 'Lỗi kết nối', err.message));
         }
       });
     }
@@ -1216,43 +1198,47 @@
       if (!email || !pass) return;
       document.getElementById('login-err').innerText = 'Đang xác thực tài khoản...';
 
-      google.script.run.withSuccessHandler(res => {
-        if (res.success) {
-          if (remember) {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify({ email, pass, autoLogin: true }));
-          } else {
-            localStorage.removeItem(STORAGE_KEY);
-          }
-          currentAdmin = res;
-          document.getElementById('login-screen').style.display = 'none';
-          document.getElementById('admin-welcome-banner').innerHTML = 
-            `Tài khoản <span class="text-success fw-bolder">${res.quyen}</span> của đồng chí <span class="text-primary fw-bolder">${res.hoTen}</span>`;
-          document.getElementById('logged-email-display').innerText = `${res.email} (${res.quyen})`;
+      callApi('verifyAdminByCredentials', [email, pass])
+        .then(res => {
+          if (res.success) {
+            if (remember) {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify({ email, pass, autoLogin: true }));
+            } else {
+              localStorage.removeItem(STORAGE_KEY);
+            }
+            currentAdmin = res;
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('admin-welcome-banner').innerHTML = 
+              `Tài khoản <span class="text-success fw-bolder">${res.quyen}</span> của đồng chí <span class="text-primary fw-bolder">${res.hoTen}</span>`;
+            document.getElementById('logged-email-display').innerText = `${res.email} (${res.quyen})`;
 
-          const isP0 = String(res.quyen || '').trim().toUpperCase() === 'P0';
-          const btnDelAll = document.getElementById('btn-delete-all-p0');
-          const navAdmins = document.getElementById('nav-btn-admins');
+            const isP0 = String(res.quyen || '').trim().toUpperCase() === 'P0';
+            const btnDelAll = document.getElementById('btn-delete-all-p0');
+            const navAdmins = document.getElementById('nav-btn-admins');
 
-          if (isP0) {
-            if (navAdmins) navAdmins.classList.remove('d-none');
-            if (btnDelAll && currentActiveTab !== 'tab-admins') {
-              btnDelAll.classList.remove('d-none');
+            if (isP0) {
+              if (navAdmins) navAdmins.classList.remove('d-none');
+              if (btnDelAll && currentActiveTab !== 'tab-admins') {
+                btnDelAll.classList.remove('d-none');
+              }
+            } else {
+              if (navAdmins) navAdmins.classList.add('d-none');
+              if (btnDelAll) btnDelAll.classList.add('d-none');
+            }
+
+            if (res.adminData) {
+              applyAdminDataToUI(res.adminData);
+            } else {
+              loadAdminData();
             }
           } else {
-            if (navAdmins) navAdmins.classList.add('d-none');
-            if (btnDelAll) btnDelAll.classList.add('d-none');
+            document.getElementById('login-err').innerText = res.message;
+            if (isAuto) localStorage.removeItem(STORAGE_KEY);
           }
-
-          if (res.adminData) {
-            applyAdminDataToUI(res.adminData);
-          } else {
-            loadAdminData();
-          }
-        } else {
-          document.getElementById('login-err').innerText = res.message;
-          if (isAuto) localStorage.removeItem(STORAGE_KEY);
-        }
-      }).verifyAdminByCredentials(email, pass);
+        })
+        .catch(err => {
+          document.getElementById('login-err').innerText = 'Lỗi kết nối máy chủ: ' + err.message;
+        });
     }
 
     function logoutAdmin() {
@@ -1343,14 +1329,16 @@
       }).then(r => {
         if (r.isConfirmed && r.value) {
           Swal.fire({ title: 'Đang xác thực & xóa dữ liệu...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-          google.script.run.withSuccessHandler(res => {
-            if (res.success) {
-              toast('success', 'Đã xóa sạch', res.message);
-              loadAdminData();
-            } else {
-              toast('error', 'Từ chối thao tác', res.message);
-            }
-          }).adminDeleteAllRows(sheetName, currentAdmin.quyen, currentAdmin.email, r.value);
+          callApi('adminDeleteAllRows', [sheetName, currentAdmin.quyen, currentAdmin.email, r.value])
+            .then(res => {
+              if (res.success) {
+                toast('success', 'Đã xóa sạch', res.message);
+                loadAdminData();
+              } else {
+                toast('error', 'Từ chối thao tác', res.message);
+              }
+            })
+            .catch(err => toast('error', 'Lỗi kết nối', err.message));
         }
       });
     }
@@ -1372,7 +1360,9 @@
     }
 
     function loadAdminData() {
-      google.script.run.withSuccessHandler(applyAdminDataToUI).getAdminAllData();
+      callApi('getAdminAllData')
+        .then(applyAdminDataToUI)
+        .catch(err => toast('error', 'Lỗi tải dữ liệu', err.message));
     }
 
     function updateBatchSelectionUI() {
@@ -1469,13 +1459,15 @@
       const thoiGianHen = document.getElementById('hen-text').value.trim();
       if (!thoiGianHen) return toast('warning', 'Thiếu thông tin', 'Vui lòng chọn hoặc nhập thời gian hẹn lấy sổ!');
 
-      google.script.run.withSuccessHandler(res => {
-        if (res.success) {
-          bootstrap.Modal.getInstance(document.getElementById('appointmentModal')).hide();
-          toast('success', 'Đã lưu lịch hẹn', res.message);
-          loadAdminData();
-        }
-      }).adminSaveTransferAppointment(maDon, thoiGianHen, mssv);
+      callApi('adminSaveTransferAppointment', [maDon, thoiGianHen, mssv])
+        .then(res => {
+          if (res.success) {
+            bootstrap.Modal.getInstance(document.getElementById('appointmentModal')).hide();
+            toast('success', 'Đã lưu lịch hẹn', res.message);
+            loadAdminData();
+          }
+        })
+        .catch(err => toast('error', 'Lỗi kết nối', err.message));
     }
 
     function renderStudentGroupTable() {
@@ -1611,13 +1603,15 @@
         ghiChu: document.getElementById('edit-sv-ghichu').value.trim()
       };
       if (!payload.mssv || !payload.hoTen) return toast('warning', 'Thiếu thông tin', 'MSSV và Họ tên không được để trống!');
-      google.script.run.withSuccessHandler(res => {
-        if (res.success) {
-          bootstrap.Modal.getInstance(document.getElementById('editStudentModal')).hide();
-          toast('success', 'Đã cập nhật', res.message);
-          loadAdminData();
-        } else toast('error', 'Lỗi', res.message);
-      }).adminUpdateStudent(payload);
+      callApi('adminUpdateStudent', [payload])
+        .then(res => {
+          if (res.success) {
+            bootstrap.Modal.getInstance(document.getElementById('editStudentModal')).hide();
+            toast('success', 'Đã cập nhật', res.message);
+            loadAdminData();
+          } else toast('error', 'Lỗi', res.message);
+        })
+        .catch(err => toast('error', 'Lỗi kết nối', err.message));
     }
 
     function openEditAdminModal(email) {
@@ -1639,13 +1633,15 @@
         chucVu: document.getElementById('edit-adm-chucvu').value.trim(),
         quyen: document.getElementById('edit-adm-quyen').value
       };
-      google.script.run.withSuccessHandler(res => {
-        if (res.success) {
-          bootstrap.Modal.getInstance(document.getElementById('editAdminModal')).hide();
-          toast('success', 'Thành công', res.message);
-          loadAdminData();
-        } else toast('error', 'Lỗi', res.message);
-      }).adminSaveAdministrator(payload, currentAdmin.quyen);
+      callApi('adminSaveAdministrator', [payload, currentAdmin.quyen])
+        .then(res => {
+          if (res.success) {
+            bootstrap.Modal.getInstance(document.getElementById('editAdminModal')).hide();
+            toast('success', 'Thành công', res.message);
+            loadAdminData();
+          } else toast('error', 'Lỗi', res.message);
+        })
+        .catch(err => toast('error', 'Lỗi kết nối', err.message));
     }
 
     // ==================== CHỤP ẢNH & XOAY DỌC KHỔ A4 ====================
@@ -1694,18 +1690,20 @@
 
     function uploadCapturedPhoto() {
       Swal.fire({ title: 'Đang lưu ảnh A4 lên Google Drive...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-      google.script.run.withSuccessHandler(res => {
-        bootstrap.Modal.getInstance(document.getElementById('cameraModal')).hide();
-        toast('success', 'Lưu thành công!', res.message);
-        loadAdminData();
-      }).uploadBookImage({
+      callApi('uploadBookImage', [{
         targetSheet: photoTarget.sheet,
         idValue: photoTarget.id,
         maDon: photoTarget.maDon,
         mssv: photoTarget.mssv,
         imageType: document.getElementById('camImageType').value,
         base64Data: finalBase64Portrait
-      });
+      }])
+        .then(res => {
+          bootstrap.Modal.getInstance(document.getElementById('cameraModal')).hide();
+          toast('success', 'Lưu thành công!', res.message);
+          loadAdminData();
+        })
+        .catch(err => toast('error', 'Lỗi tải ảnh', err.message));
     }
 
     // ==================== BIÊN BẢN (CÁ NHÂN & DANH SÁCH NHIỀU NGƯỜI) ====================
@@ -2069,10 +2067,12 @@
 
     // ==================== EXCEL & THAO TÁC CRUD ====================
     function markTransferDone(maDon, mssv) {
-      google.script.run.withSuccessHandler(res => {
-        toast('success', 'Đã cập nhật', res.message);
-        loadAdminData();
-      }).adminUpdateTransferStatus(maDon, 'Đã bàn giao', mssv);
+      callApi('adminUpdateTransferStatus', [maDon, 'Đã bàn giao', mssv])
+        .then(res => {
+          toast('success', 'Đã cập nhật', res.message);
+          loadAdminData();
+        })
+        .catch(err => toast('error', 'Lỗi kết nối', err.message));
     }
 
     function addStudent() {
@@ -2083,14 +2083,16 @@
         khoaHoc: document.getElementById('sv-khoa').value
       };
       if (!sv.mssv || !sv.hoTen) return toast('warning', 'Thiếu thông tin', 'Vui lòng nhập MSSV và Họ tên!');
-      google.script.run.withSuccessHandler(res => {
-        if (res.success) {
-          toast('success', 'Thành công', res.message);
-          document.getElementById('sv-mssv').value = '';
-          document.getElementById('sv-name').value = '';
-          loadAdminData();
-        } else toast('error', 'Lỗi', res.message);
-      }).adminAddStudent(sv);
+      callApi('adminAddStudent', [sv])
+        .then(res => {
+          if (res.success) {
+            toast('success', 'Thành công', res.message);
+            document.getElementById('sv-mssv').value = '';
+            document.getElementById('sv-name').value = '';
+            loadAdminData();
+          } else toast('error', 'Lỗi', res.message);
+        })
+        .catch(err => toast('error', 'Lỗi kết nối', err.message));
     }
 
     function downloadSampleExcel() {
@@ -2116,11 +2118,13 @@
           lop: r.Lop || Object.values(r)[2],
           khoaHoc: r.KhoaHoc || Object.values(r)[3] || ''
         }));
-        google.script.run.withSuccessHandler(res => {
-          input.value = '';
-          toast('success', 'Import hoàn tất', res.message);
-          loadAdminData();
-        }).adminImportStudentsBulk(list);
+        callApi('adminImportStudentsBulk', [list])
+          .then(res => {
+            input.value = '';
+            toast('success', 'Import hoàn tất', res.message);
+            loadAdminData();
+          })
+          .catch(err => toast('error', 'Lỗi kết nối', err.message));
       };
       reader.readAsArrayBuffer(input.files[0]);
     }
@@ -2146,11 +2150,13 @@
           hoTen: r.HoTen || Object.values(r)[0],
           moTa: r.MoTa || Object.values(r)[1] || ''
         }));
-        google.script.run.withSuccessHandler(res => {
-          input.value = '';
-          toast('success', 'Import Sổ Lạc hoàn tất', res.message);
-          loadAdminData();
-        }).adminImportLostBooksBulk(list);
+        callApi('adminImportLostBooksBulk', [list])
+          .then(res => {
+            input.value = '';
+            toast('success', 'Import Sổ Lạc hoàn tất', res.message);
+            loadAdminData();
+          })
+          .catch(err => toast('error', 'Lỗi kết nối', err.message));
       };
       reader.readAsArrayBuffer(input.files[0]);
     }
@@ -2159,12 +2165,14 @@
       const hoTen = document.getElementById('lost-hoten').value.trim();
       const moTa = document.getElementById('lost-mota').value.trim();
       if (!hoTen) return toast('warning', 'Thiếu thông tin', 'Vui lòng nhập Họ tên trên sổ!');
-      google.script.run.withSuccessHandler(res => {
-        document.getElementById('lost-hoten').value = '';
-        document.getElementById('lost-mota').value = '';
-        toast('success', 'Đã lưu', res.message);
-        loadAdminData();
-      }).adminAddLostBook({ hoTen, moTa });
+      callApi('adminAddLostBook', [{ hoTen, moTa }])
+        .then(res => {
+          document.getElementById('lost-hoten').value = '';
+          document.getElementById('lost-mota').value = '';
+          toast('success', 'Đã lưu', res.message);
+          loadAdminData();
+        })
+        .catch(err => toast('error', 'Lỗi kết nối', err.message));
     }
 
     function autoFillAdminStudentEmail(mssvVal) {
@@ -2178,32 +2186,36 @@
     }
 
     function saveAdminUser() {
-      google.script.run.withSuccessHandler(res => {
-        if (res.success) {
-          toast('success', 'Thành công', res.message);
-          if (document.getElementById('adm-quick-mssv')) document.getElementById('adm-quick-mssv').value = '';
-          document.getElementById('adm-email').value = '';
-          document.getElementById('adm-name').value = '';
-          document.getElementById('adm-pass').value = '';
-          document.getElementById('adm-role-title').value = '';
-          loadAdminData();
-        } else toast('error', 'Lỗi', res.message);
-      }).adminSaveAdministrator({
+      callApi('adminSaveAdministrator', [{
         email: document.getElementById('adm-email').value,
         hoTen: document.getElementById('adm-name').value,
         matKhau: document.getElementById('adm-pass').value,
         chucVu: document.getElementById('adm-role-title').value,
         quyen: document.getElementById('adm-quyen').value
-      }, currentAdmin.quyen);
+      }, currentAdmin.quyen])
+        .then(res => {
+          if (res.success) {
+            toast('success', 'Thành công', res.message);
+            if (document.getElementById('adm-quick-mssv')) document.getElementById('adm-quick-mssv').value = '';
+            document.getElementById('adm-email').value = '';
+            document.getElementById('adm-name').value = '';
+            document.getElementById('adm-pass').value = '';
+            document.getElementById('adm-role-title').value = '';
+            loadAdminData();
+          } else toast('error', 'Lỗi', res.message);
+        })
+        .catch(err => toast('error', 'Lỗi kết nối', err.message));
     }
 
     function deleteAdminUser(email) {
       Swal.fire({ title: `Thu hồi quyền ${email}?`, icon: 'warning', showCancelButton: true, confirmButtonColor: '#dc2626', confirmButtonText: 'Xóa' }).then(r => {
         if (r.isConfirmed) {
-          google.script.run.withSuccessHandler(res => {
-            if (res.success) { toast('success', 'Đã xóa', res.message); loadAdminData(); }
-            else toast('error', 'Lỗi', res.message);
-          }).adminDeleteAdministrator(email, currentAdmin.quyen, currentAdmin.email);
+          callApi('adminDeleteAdministrator', [email, currentAdmin.quyen, currentAdmin.email])
+            .then(res => {
+              if (res.success) { toast('success', 'Đã xóa', res.message); loadAdminData(); }
+              else toast('error', 'Lỗi', res.message);
+            })
+            .catch(err => toast('error', 'Lỗi kết nối', err.message));
         }
       });
     }
@@ -2212,10 +2224,12 @@
       Swal.fire({ title: `Xóa bản ghi ${idValue}?`, icon: 'warning', showCancelButton: true, confirmButtonColor: '#dc2626', confirmButtonText: 'Xóa' }).then(r => {
         if (r.isConfirmed) {
           selectedTransferCodes.delete(idValue);
-          google.script.run.withSuccessHandler(res => {
-            if (res.success) { toast('success', 'Đã xóa', res.message); loadAdminData(); }
-            else toast('error', 'Từ chối', res.message);
-          }).adminDeleteRow(sheetName, idValue, currentAdmin.quyen);
+          callApi('adminDeleteRow', [sheetName, idValue, currentAdmin.quyen])
+            .then(res => {
+              if (res.success) { toast('success', 'Đã xóa', res.message); loadAdminData(); }
+              else toast('error', 'Từ chối', res.message);
+            })
+            .catch(err => toast('error', 'Lỗi kết nối', err.message));
         }
       });
     }
