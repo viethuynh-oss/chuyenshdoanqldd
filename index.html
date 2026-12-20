@@ -343,13 +343,7 @@
 
     function openAdminPage() {
         window.open('admin.html', '_blank');
-      } else {
-        google.script.run.withSuccessHandler(url => {
-          baseWebAppUrl = url;
-          window.open(url + '?page=admin', '_blank');
-        }).getWebAppUrl();
       }
-    }
 
     function syncSummaryText() {
       document.getElementById('disp-hoten').innerText = document.getElementById('reg-hoten').value.trim() || '---';
