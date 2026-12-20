@@ -1,41 +1,8 @@
 <!DOCTYPE html>
 <html lang="vi">
-<script>
-  const GAS_API_URL = "https://script.google.com/macros/s/AKfycbzAmI9OxH-GU7EU1YqjYR8bYD1qdolka2V0_HPUK32Hf1Y-42_8PFqw7YT47niqLVik/exec";
-
-  // Tự động chuyển các lệnh google.script.run thành fetch POST tới Google Apps Script
-  window.google = window.google || {};
-  window.google.script = {
-    run: new Proxy({}, {
-      get: (_, prop) => {
-        if (prop === 'withSuccessHandler') {
-          return (cb) => new Proxy({}, {
-            get: (_, fnName) => (...args) => {
-              if (fnName === 'getWebAppUrl') {
-                if (typeof cb === 'function') cb(window.location.origin);
-                return;
-              }
-              fetch(GAS_API_URL, {
-                method: 'POST',
-                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ action: fnName, args })
-              })
-                .then(r => r.json())
-                .then(data => { if (typeof cb === 'function') cb(data); })
-                .catch(err => {
-                  console.error('Lỗi gọi API ' + fnName + ':', err);
-                  if (typeof cb === 'function') cb({ success: false, message: 'Lỗi kết nối máy chủ API!' });
-                });
-            }
-          });
-        }
-        return () => {};
-      }
-    })
-  };
-</script>
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Chuyển Sinh Hoạt Đoàn - Khoa QLĐĐ & BĐS</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -296,16 +263,25 @@
   </div>
 
   <script>
-    let baseWebAppUrl = '';
+    const API_URL = "https://script.google.com/macros/s/AKfycbzAmI9OxH-GU7EU1YqjYR8bYD1qdolka2V0_HPUK32Hf1Y-42_8PFqw7YT47niqLVik/exec";
     let currentRegWindow = { allowed: true, isRestricted: false, statusMessage: '', globalAppointment: '' };
 
-    google.script.run.withSuccessHandler(url => { baseWebAppUrl = url; }).getWebAppUrl();
+    async function callApi(action, args = []) {
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, args })
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    }
+
     loadRegWindowStatus();
 
     function loadRegWindowStatus() {
-      google.script.run.withSuccessHandler(cfg => {
-        if (cfg) applyRegWindowBanner(cfg);
-      }).getRegistrationWindowConfig();
+      callApi('getRegistrationWindowConfig')
+        .then(cfg => { if (cfg) applyRegWindowBanner(cfg); })
+        .catch(err => console.error('Lỗi tải cấu hình:', err));
     }
 
     function applyRegWindowBanner(cfg) {
@@ -342,8 +318,8 @@
     }
 
     function openAdminPage() {
-        window.open('admin.html', '_blank');
-      }
+      window.open('admin.html', '_blank');
+    }
 
     function syncSummaryText() {
       document.getElementById('disp-hoten').innerText = document.getElementById('reg-hoten').value.trim() || '---';
@@ -362,96 +338,100 @@
       document.getElementById('register-card').classList.add('d-none');
       box.innerHTML = '<div class="alert alert-info small mb-0"><i class="fas fa-spinner fa-spin me-1"></i> Đang dò dữ liệu trên hệ thống...</div>';
 
-      google.script.run.withSuccessHandler(res => {
-        if (res && res.regWindow) applyRegWindowBanner(res.regWindow);
-        const canRegister = currentRegWindow.allowed !== false;
+      callApi('searchStudentBook', [kw])
+        .then(res => {
+          if (res && res.regWindow) applyRegWindowBanner(res.regWindow);
+          const canRegister = currentRegWindow.allowed !== false;
 
-        if (!res || !res.found) {
-          const manualBtn = canRegister
-            ? `<button type="button" class="btn btn-sm btn-success fw-bold rounded-pill px-3"
-                onclick="openRegisterForm('${/^\d+$/.test(kw) ? kw : ''}','${!/^\d+$/.test(kw) ? kw : ''}','','2024')">
-                <i class="fas fa-file-signature me-1"></i> Mở phiếu đăng ký thủ công
-              </button>`
-            : `<span class="badge bg-secondary rounded-pill px-3 py-2"><i class="fas fa-lock me-1"></i> Ngoài thời gian đăng ký</span>`;
+          if (!res || !res.found) {
+            const manualBtn = canRegister
+              ? `<button type="button" class="btn btn-sm btn-success fw-bold rounded-pill px-3"
+                  onclick="openRegisterForm('${/^\d+$/.test(kw) ? kw : ''}','${!/^\d+$/.test(kw) ? kw : ''}','','2024')">
+                  <i class="fas fa-file-signature me-1"></i> Mở phiếu đăng ký thủ công
+                </button>`
+              : `<span class="badge bg-secondary rounded-pill px-3 py-2"><i class="fas fa-lock me-1"></i> Ngoài thời gian đăng ký</span>`;
 
-          box.innerHTML = `
-            <div class="alert alert-warning small mb-0 d-flex justify-content-between align-items-center flex-wrap gap-2">
-              <div><i class="fas fa-exclamation-circle me-1"></i> Không tìm thấy dữ liệu khớp với "<b>${kw}</b>".</div>
-              ${manualBtn}
-            </div>`;
-          return;
-        }
-
-        let html = '';
-        res.results.forEach(sv => {
-          const statusLower = String(sv.trangThaiSo || '').toLowerCase();
-          const isHandedOver = statusLower.includes('đã bàn giao');
-          const isSchool = String(sv.noiLuuSo).toLowerCase().includes('trường');
-          const placeBadgeClass = isSchool ? 'bg-warning text-dark' : 'bg-success';
-          const statusBadgeClass = isHandedOver ? 'bg-success' : 'bg-primary';
-
-          const effectiveHen = sv.thoiGianHen || currentRegWindow.globalAppointment || '';
-          const appointmentBanner = (!isHandedOver && effectiveHen)
-            ? `<div class="mt-2 p-2 rounded-3 bg-primary-subtle border border-primary text-primary small fw-bold">
-                 <i class="fas fa-calendar-check me-1"></i> Lịch hẹn nhận Sổ Đoàn ${sv.maDon ? '(' + sv.maDon + ')' : ''}: ${effectiveHen}
-               </div>`
-            : '';
-
-          let actionBtnHtml = '';
-          if (isHandedOver) {
-            actionBtnHtml = `<span class="badge bg-success-subtle text-success border border-success rounded-pill px-3 py-2 fw-bold">
-                 <i class="fas fa-check-circle me-1"></i> Đã hoàn tất bàn giao sổ
-               </span>`;
-          } else if (!canRegister) {
-            actionBtnHtml = `<span class="badge bg-danger-subtle text-danger border border-danger rounded-pill px-3 py-2 fw-bold">
-                 <i class="fas fa-lock me-1"></i> Ngoài thời gian đăng ký
-               </span>`;
-          } else {
-            actionBtnHtml = `<button type="button" class="btn btn-success fw-bold rounded-pill px-3 py-2"
-                 onclick="openRegisterForm('${sv.mssv}','${sv.hoTen}','${sv.lop}','${sv.khoaHoc}')">
-                 <i class="fas fa-file-signature me-1"></i> Đăng ký rút sổ
-               </button>`;
+            box.innerHTML = `
+              <div class="alert alert-warning small mb-0 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div><i class="fas fa-exclamation-circle me-1"></i> Không tìm thấy dữ liệu khớp với "<b>${kw}</b>".</div>
+                ${manualBtn}
+              </div>`;
+            return;
           }
 
-          html += `
-            <div class="border rounded-4 p-3 mb-2 bg-light">
-              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                <div>
-                  <div class="fs-6 text-dark">Họ và tên: <b class="text-success">${sv.hoTen}</b></div>
-                  <div class="small text-muted mt-1">MSSV: <b class="text-primary">${sv.mssv}</b> | Chi đoàn: <b>${sv.lop}</b> | Khóa: <b>${sv.khoaHoc}</b></div>
-                  <div class="mt-2">
-                    <span class="badge ${placeBadgeClass} rounded-pill me-1"><i class="fas fa-building me-1"></i>${sv.noiLuuSo}</span>
-                    <span class="badge ${statusBadgeClass} rounded-pill">${sv.trangThaiSo}</span>
+          let html = '';
+          res.results.forEach(sv => {
+            const statusLower = String(sv.trangThaiSo || '').toLowerCase();
+            const isHandedOver = statusLower.includes('đã bàn giao');
+            const isSchool = String(sv.noiLuuSo).toLowerCase().includes('trường');
+            const placeBadgeClass = isSchool ? 'bg-warning text-dark' : 'bg-success';
+            const statusBadgeClass = isHandedOver ? 'bg-success' : 'bg-primary';
+
+            const effectiveHen = sv.thoiGianHen || currentRegWindow.globalAppointment || '';
+            const appointmentBanner = (!isHandedOver && effectiveHen)
+              ? `<div class="mt-2 p-2 rounded-3 bg-primary-subtle border border-primary text-primary small fw-bold">
+                   <i class="fas fa-calendar-check me-1"></i> Lịch hẹn nhận Sổ Đoàn ${sv.maDon ? '(' + sv.maDon + ')' : ''}: ${effectiveHen}
+                 </div>`
+              : '';
+
+            let actionBtnHtml = '';
+            if (isHandedOver) {
+              actionBtnHtml = `<span class="badge bg-success-subtle text-success border border-success rounded-pill px-3 py-2 fw-bold">
+                   <i class="fas fa-check-circle me-1"></i> Đã hoàn tất bàn giao sổ
+                 </span>`;
+            } else if (!canRegister) {
+              actionBtnHtml = `<span class="badge bg-danger-subtle text-danger border border-danger rounded-pill px-3 py-2 fw-bold">
+                   <i class="fas fa-lock me-1"></i> Ngoài thời gian đăng ký
+                 </span>`;
+            } else {
+              actionBtnHtml = `<button type="button" class="btn btn-success fw-bold rounded-pill px-3 py-2"
+                   onclick="openRegisterForm('${sv.mssv}','${sv.hoTen}','${sv.lop}','${sv.khoaHoc}')">
+                   <i class="fas fa-file-signature me-1"></i> Đăng ký rút sổ
+                 </button>`;
+            }
+
+            html += `
+              <div class="border rounded-4 p-3 mb-2 bg-light">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                  <div>
+                    <div class="fs-6 text-dark">Họ và tên: <b class="text-success">${sv.hoTen}</b></div>
+                    <div class="small text-muted mt-1">MSSV: <b class="text-primary">${sv.mssv}</b> | Chi đoàn: <b>${sv.lop}</b> | Khóa: <b>${sv.khoaHoc}</b></div>
+                    <div class="mt-2">
+                      <span class="badge ${placeBadgeClass} rounded-pill me-1"><i class="fas fa-building me-1"></i>${sv.noiLuuSo}</span>
+                      <span class="badge ${statusBadgeClass} rounded-pill">${sv.trangThaiSo}</span>
+                    </div>
+                    ${appointmentBanner}
                   </div>
-                  ${appointmentBanner}
+                  ${actionBtnHtml}
                 </div>
-                ${actionBtnHtml}
-              </div>
-            </div>`;
+              </div>`;
+          });
+
+          res.lostResults.forEach(sl => {
+            const claimBtn = canRegister
+              ? `<button type="button" class="btn btn-sm btn-success fw-bold rounded-pill px-3"
+                  onclick="openRegisterForm('','${sl.hoTen}','','2024')">
+                  <i class="fas fa-file-signature me-1"></i> Đăng ký nhận sổ này
+                </button>`
+              : `<span class="badge bg-secondary rounded-pill px-3 py-2"><i class="fas fa-lock me-1"></i> Ngoài thời gian đăng ký</span>`;
+
+            html += `
+              <div class="border border-danger rounded-4 p-3 mb-2 bg-danger-subtle">
+                <div class="fw-bold text-danger"><i class="fas fa-exclamation-triangle me-1"></i> Tìm thấy trong mục SỔ LẠC (Thiếu thông tin lớp/MSSV)</div>
+                <div class="small mt-1">Họ tên ghi trên bìa sổ: <b>${sl.hoTen}</b> (Mã: <b>${sl.maSoLac}</b>)</div>
+                <div class="small text-muted">Ghi chú nhận dạng: ${sl.moTa || 'Chưa có'}</div>
+                <div class="mt-2 d-flex gap-2 flex-wrap">
+                  ${sl.linkAnhSo ? `<a href="${sl.linkAnhSo}" target="_blank" class="btn btn-sm btn-danger rounded-pill"><i class="fas fa-image me-1"></i> Xem ảnh sổ đối chiếu</a>` : ''}
+                  ${claimBtn}
+                </div>
+              </div>`;
+          });
+
+          box.innerHTML = html;
+        })
+        .catch(err => {
+          box.innerHTML = `<div class="alert alert-danger small mb-0"><i class="fas fa-times-circle me-1"></i> Lỗi kết nối máy chủ: ${err.message}</div>`;
         });
-
-        res.lostResults.forEach(sl => {
-          const claimBtn = canRegister
-            ? `<button type="button" class="btn btn-sm btn-success fw-bold rounded-pill px-3"
-                onclick="openRegisterForm('','${sl.hoTen}','','2024')">
-                <i class="fas fa-file-signature me-1"></i> Đăng ký nhận sổ này
-              </button>`
-            : `<span class="badge bg-secondary rounded-pill px-3 py-2"><i class="fas fa-lock me-1"></i> Ngoài thời gian đăng ký</span>`;
-
-          html += `
-            <div class="border border-danger rounded-4 p-3 mb-2 bg-danger-subtle">
-              <div class="fw-bold text-danger"><i class="fas fa-exclamation-triangle me-1"></i> Tìm thấy trong mục SỔ LẠC (Thiếu thông tin lớp/MSSV)</div>
-              <div class="small mt-1">Họ tên ghi trên bìa sổ: <b>${sl.hoTen}</b> (Mã: <b>${sl.maSoLac}</b>)</div>
-              <div class="small text-muted">Ghi chú nhận dạng: ${sl.moTa || 'Chưa có'}</div>
-              <div class="mt-2 d-flex gap-2 flex-wrap">
-                ${sl.linkAnhSo ? `<a href="${sl.linkAnhSo}" target="_blank" class="btn btn-sm btn-danger rounded-pill"><i class="fas fa-image me-1"></i> Xem ảnh sổ đối chiếu</a>` : ''}
-                ${claimBtn}
-              </div>
-            </div>`;
-        });
-
-        box.innerHTML = html;
-      }).searchStudentBook(kw);
     }
 
     function openRegisterForm(mssv, hoTen, lop, khoa) {
@@ -483,24 +463,28 @@
 
       Swal.fire({ title: 'Đang gửi hồ sơ đăng ký...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
 
-      google.script.run.withSuccessHandler(res => {
-        if (res && res.success) {
-          const henInfo = res.thoiGianHen
-            ? `<div class="mt-2 p-2 rounded bg-primary-subtle text-primary fw-bold small"><i class="fas fa-calendar-check me-1"></i>Lịch hẹn nhận Sổ Đoàn: ${res.thoiGianHen}</div>`
-            : `<div class="mt-1 small text-muted">Bạn có thể tra cứu lại MSSV trên trang này để xem lịch hẹn nhận Sổ Đoàn.</div>`;
+      callApi('submitTransferRequest', [payload])
+        .then(res => {
+          if (res && res.success) {
+            const henInfo = res.thoiGianHen
+              ? `<div class="mt-2 p-2 rounded bg-primary-subtle text-primary fw-bold small"><i class="fas fa-calendar-check me-1"></i>Lịch hẹn nhận Sổ Đoàn: ${res.thoiGianHen}</div>`
+              : `<div class="mt-1 small text-muted">Bạn có thể tra cứu lại MSSV trên trang này để xem lịch hẹn nhận Sổ Đoàn.</div>`;
 
-          Swal.fire({
-            icon: 'success',
-            title: 'Đăng ký thành công!',
-            html: `Mã hồ sơ của bạn là: <b class="text-success fs-4">${res.maDon}</b>.<br>Thông báo đã được gửi đến Ban Chấp hành Đoàn khoa.${henInfo}`,
-            confirmButtonColor: '#0f5132'
-          });
-          document.getElementById('transferForm').reset();
-          document.getElementById('register-card').classList.add('d-none');
-        } else {
-          Swal.fire({ icon: 'error', title: 'Không thể đăng ký', text: (res && res.message) ? res.message : 'Không thể gửi đăng ký lúc này!' });
-        }
-      }).submitTransferRequest(payload);
+            Swal.fire({
+              icon: 'success',
+              title: 'Đăng ký thành công!',
+              html: `Mã hồ sơ của bạn là: <b class="text-success fs-4">${res.maDon}</b>.<br>Thông báo đã được gửi đến Ban Chấp hành Đoàn khoa.${henInfo}`,
+              confirmButtonColor: '#0f5132'
+            });
+            document.getElementById('transferForm').reset();
+            document.getElementById('register-card').classList.add('d-none');
+          } else {
+            Swal.fire({ icon: 'error', title: 'Không thể đăng ký', text: (res && res.message) ? res.message : 'Không thể gửi đăng ký lúc này!' });
+          }
+        })
+        .catch(err => {
+          Swal.fire({ icon: 'error', title: 'Lỗi kết nối', text: 'Không thể gửi đăng ký: ' + err.message });
+        });
     }
   </script>
 </body>
