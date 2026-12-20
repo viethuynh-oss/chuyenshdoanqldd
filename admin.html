@@ -1098,14 +1098,7 @@
 
     function goToStudentPage() {
   window.open('index.html', '_blank');
-} else {
-        google.script.run.withSuccessHandler(url => {
-          webAppBaseUrl = url;
-          window.open(url, '_blank');
-        }).getWebAppUrl();
-      }
-    }
-
+} 
     function toast(icon, title, text = '') {
       Swal.fire({ icon, title, text, confirmButtonColor: '#0f5132', confirmButtonText: 'Đóng' });
     }
